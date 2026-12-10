@@ -87,14 +87,17 @@ HttpServer::~HttpServer() {
 
 bool HttpServer::start_listening() {
     WSADATA wsa{};
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
-        std::cerr << "WSAStartup failed.\n";
+    int wsa_err = WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (wsa_err != 0) {
+        last_error_ = "WSAStartup failed (error " + std::to_string(wsa_err) + ").";
+        std::cerr << last_error_ << "\n";
         return false;
     }
     wsa_initialized_ = true;
 
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s == INVALID_SOCKET) {
+        last_error_ = "socket() failed (error " + std::to_string(WSAGetLastError()) + ").";
         WSACleanup();
         wsa_initialized_ = false;
         return false;
@@ -103,13 +106,39 @@ bool HttpServer::start_listening() {
     int opt = 1;
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&opt), sizeof(opt));
 
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = htons(config_.port);
+    auto try_bind = [&](uint16_t port) -> bool {
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = htons(port);
+        return bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != SOCKET_ERROR;
+    };
 
-    if (bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR) {
-        std::cerr << "Failed to bind port " << config_.port << " (error " << WSAGetLastError() << ").\n";
+    bool bound = try_bind(config_.port);
+    int last_bind_err = bound ? 0 : WSAGetLastError();
+
+    if (!bound) {
+        for (uint16_t p = 8081; p <= 8099; ++p) {
+            if (try_bind(p)) {
+                config_.port = p;
+                bound = true;
+                break;
+            }
+        }
+    }
+
+    if (!bound && try_bind(0)) {
+        sockaddr_in bound_addr{};
+        int addr_len = sizeof(bound_addr);
+        if (getsockname(s, reinterpret_cast<sockaddr*>(&bound_addr), &addr_len) == 0) {
+            config_.port = ntohs(bound_addr.sin_port);
+            bound = true;
+        }
+    }
+
+    if (!bound) {
+        last_error_ = "Failed to bind HTTP port (error " + std::to_string(last_bind_err) + ").";
+        std::cerr << last_error_ << "\n";
         closesocket(s);
         WSACleanup();
         wsa_initialized_ = false;
@@ -117,6 +146,7 @@ bool HttpServer::start_listening() {
     }
 
     if (listen(s, SOMAXCONN) == SOCKET_ERROR) {
+        last_error_ = "listen() failed (error " + std::to_string(WSAGetLastError()) + ").";
         closesocket(s);
         WSACleanup();
         wsa_initialized_ = false;

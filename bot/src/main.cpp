@@ -47,8 +47,9 @@ void open_frontend_in_browser(uint16_t port) {
 }
 
 bool is_launched_by_launcher() {
-    const char* flag = std::getenv("BRIMSTONE_LAUNCHED_BY_LAUNCHER");
-    return flag != nullptr && std::string(flag) == "1";
+    wchar_t buf[8]{};
+    DWORD len = GetEnvironmentVariableW(L"BRIMSTONE_LAUNCHED_BY_LAUNCHER", buf, 8);
+    return len == 1 && buf[0] == L'1';
 }
 
 } // namespace
@@ -76,11 +77,14 @@ int main() {
     SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
 
     if (!server.start_listening()) {
+        std::string err = server.last_error();
+        std::wstring werr(err.begin(), err.end());
+        MessageBoxW(nullptr, werr.c_str(), L"Brimstone Bot Error", MB_OK | MB_ICONERROR);
         return 1;
     }
 
     gateway.start(cfg.bot_token);
-    open_frontend_in_browser(cfg.port);
+    open_frontend_in_browser(server.bound_port());
     server.run();
 
     gateway.stop();

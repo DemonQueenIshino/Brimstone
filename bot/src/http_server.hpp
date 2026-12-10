@@ -19,6 +19,9 @@ public:
     // Binds the listening socket. Returns false on failure.
     bool start_listening();
 
+    uint16_t bound_port() const noexcept { return config_.port; }
+    const std::string& last_error() const noexcept { return last_error_; }
+
     // Accepts and serves HTTP requests until stop() is called.
     void run();
 
@@ -32,6 +35,7 @@ private:
     std::atomic<bool> stop_requested_{false};
     uintptr_t listen_sock_ = static_cast<uintptr_t>(-1);
     bool wsa_initialized_ = false;
+    std::string last_error_;
 };
 
 } // namespace brimstone::bot
