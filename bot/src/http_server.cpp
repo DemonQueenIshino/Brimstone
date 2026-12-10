@@ -306,25 +306,17 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
             std::ostringstream out;
             out << "{"
                 << "\"guild_id\":\"" << json::escape(guild_id) << "\","
-                << "\"prefix\":\"" << json::escape(gs.prefix) << "\","
-                << "\"welcome_enabled\":" << (gs.welcome_enabled ? "true" : "false") << ","
-                << "\"welcome_message\":\"" << json::escape(gs.welcome_message) << "\","
-                << "\"modlog_enabled\":" << (gs.modlog_enabled ? "true" : "false")
+                << "\"test_setting_1\":" << (gs.test_setting_1 ? "true" : "false") << ","
+                << "\"test_setting_2\":" << (gs.test_setting_2 ? "true" : "false")
                 << "}";
             send_response(sock, 200, "OK", "application/json", out.str());
         } else if (method == "POST") {
             GuildSettings gs = settings_.get(guild_id);
-            if (auto p = json::get_string(body, "prefix")) {
-                gs.prefix = *p;
+            if (auto t1 = json::get_bool(body, "test_setting_1")) {
+                gs.test_setting_1 = *t1;
             }
-            if (auto we = json::get_bool(body, "welcome_enabled")) {
-                gs.welcome_enabled = *we;
-            }
-            if (auto wm = json::get_string(body, "welcome_message")) {
-                gs.welcome_message = *wm;
-            }
-            if (auto ml = json::get_bool(body, "modlog_enabled")) {
-                gs.modlog_enabled = *ml;
+            if (auto t2 = json::get_bool(body, "test_setting_2")) {
+                gs.test_setting_2 = *t2;
             }
 
             if (settings_.save(guild_id, gs)) {
