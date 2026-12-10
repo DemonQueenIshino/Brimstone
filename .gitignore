@@ -1,0 +1,11 @@
+build/
+build-win/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+*.user
+brimstone.ini
+.vs/
+CMakeUserPresets.json
