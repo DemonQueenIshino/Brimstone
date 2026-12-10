@@ -2,108 +2,358 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Brimstone</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: #000000;
+      color: #ffffff;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 28px;
+      border-bottom: 1px solid #262626;
+      background: #000000;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .bot-status {
+      font-size: 0.9rem;
+      color: #bdbdbd;
+    }
+    main {
+      max-width: 720px;
+      margin: 36px auto;
+      padding: 0 20px;
+    }
+    .page-title {
+      margin: 0 0 18px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .server-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .server-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      background: #1c1c1c;
+      border: 1px solid #2e2e2e;
+      border-radius: 8px;
+      color: #ffffff;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .server-card:hover {
+      background: #262626;
+      border-color: #cfcfcf;
+    }
+    .server-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .server-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: #2e2e2e;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      font-size: 0.9rem;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .server-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .server-name {
+      font-weight: 600;
+      font-size: 1rem;
+      color: #ffffff;
+    }
+    .server-id {
+      font-size: 0.8rem;
+      color: #a8a8a8;
+      margin-top: 2px;
+    }
+    .server-arrow {
+      color: #cfcfcf;
+      font-size: 1.1rem;
+    }
+    .back-btn {
+      display: inline-block;
+      margin-bottom: 18px;
+      padding: 8px 14px;
+      background: #1c1c1c;
+      border: 1px solid #2e2e2e;
+      border-radius: 6px;
+      color: #ffffff;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .back-btn:hover {
+      background: #262626;
+      border-color: #cfcfcf;
+    }
+    .settings-box {
+      background: #1c1c1c;
+      border: 1px solid #2e2e2e;
+      border-radius: 8px;
+      padding: 22px;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+      font-size: 0.98rem;
+      color: #ffffff;
+      cursor: pointer;
+    }
+    .check-row input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: #cfcfcf;
+      cursor: pointer;
+    }
+    .save-btn {
+      background: #2e2e2e;
+      color: #ffffff;
+      border: 1px solid #555555;
+      border-radius: 6px;
+      padding: 9px 18px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .save-btn:hover {
+      background: #cfcfcf;
+      color: #000000;
+      border-color: #ffffff;
+    }
+    .status-msg {
+      margin-top: 12px;
+      font-size: 0.9rem;
+      color: #cfcfcf;
+      min-height: 20px;
+    }
+    .muted {
+      color: #a8a8a8;
+      font-size: 0.95rem;
+    }
+  </style>
 </head>
 <body>
-  <h1>Brimstone</h1>
-  <p id="botStatus">Loading...</p>
+  <header>
+    <h1>Brimstone</h1>
+    <div class="bot-status" id="botStatus">Loading...</div>
+  </header>
 
-  <div>
-    <label for="guildSelect">Server:</label>
-    <select id="guildSelect" disabled></select>
-  </div>
+  <main>
+    <!-- Dedicated Server Selector Page -->
+    <section id="serversPage">
+      <h2 class="page-title">Select a Server</h2>
+      <div id="serverList" class="server-list">
+        <div class="muted">Loading servers...</div>
+      </div>
+    </section>
 
-  <form id="settingsForm" style="display:none; margin-top:12px;">
-    <div>
-      <label>
-        <input type="checkbox" id="testSetting1" />
-        Test Setting 1
-      </label>
-    </div>
-    <div>
-      <label>
-        <input type="checkbox" id="testSetting2" />
-        Test Setting 2
-      </label>
-    </div>
-    <div style="margin-top:8px;">
-      <button type="submit">Save</button>
-      <span id="saveStatus"></span>
-    </div>
-  </form>
+    <!-- Dedicated Server Settings Sub-Page -->
+    <section id="settingsPage" style="display:none;">
+      <button type="button" class="back-btn" id="backBtn">&larr; Back to Servers</button>
+      <h2 class="page-title" id="settingsTitle">Server Settings</h2>
+      <div class="settings-box">
+        <form id="settingsForm">
+          <label class="check-row">
+            <input type="checkbox" id="testSetting1" />
+            <span>Test Setting 1</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="testSetting2" />
+            <span>Test Setting 2</span>
+          </label>
+          <button type="submit" class="save-btn">Save</button>
+          <div id="saveStatus" class="status-msg"></div>
+        </form>
+      </div>
+    </section>
+  </main>
 
   <script>
-    const botStatus = document.getElementById('botStatus');
-    const guildSelect = document.getElementById('guildSelect');
-    const settingsForm = document.getElementById('settingsForm');
-    const testSetting1 = document.getElementById('testSetting1');
-    const testSetting2 = document.getElementById('testSetting2');
-    const saveStatus = document.getElementById('saveStatus');
+    let cachedGuilds = [];
+    let currentGuildId = null;
 
-    async function loadSettings(guildId) {
-      saveStatus.textContent = '';
-      const res = await fetch(`/api/guilds/${guildId}/settings`);
-      const cfg = await res.json();
-      testSetting1.checked = !!cfg.test_setting_1;
-      testSetting2.checked = !!cfg.test_setting_2;
-      settingsForm.style.display = 'block';
+    function initials(name) {
+      return (name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
     }
 
-    async function init() {
-      try {
-        const res = await fetch('/api/status');
-        const data = await res.json();
-        if (!data.ok) {
-          botStatus.textContent = data.error || 'Error connecting to Discord.';
-          return;
-        }
+    function getRouteGuildId() {
+      const m = window.location.pathname.match(/^\/server\/([^/]+)$/);
+      return m ? decodeURIComponent(m[1]) : null;
+    }
 
-        botStatus.textContent = `Connected as ${data.bot.username} (${data.bot.id})`;
-        guildSelect.innerHTML = '';
+    function renderServersPage() {
+      currentGuildId = null;
+      document.getElementById('settingsPage').style.display = 'none';
+      document.getElementById('serversPage').style.display = 'block';
 
-        if (!data.guilds || data.guilds.length === 0) {
-          const opt = document.createElement('option');
-          opt.textContent = 'No servers';
-          guildSelect.appendChild(opt);
-          return;
-        }
-
-        data.guilds.forEach(g => {
-          const opt = document.createElement('option');
-          opt.value = g.id;
-          opt.textContent = `${g.name} (${g.id})`;
-          guildSelect.appendChild(opt);
-        });
-
-        guildSelect.disabled = false;
-        await loadSettings(guildSelect.value);
-      } catch (err) {
-        botStatus.textContent = 'Failed to reach local Brimstone server.';
+      const list = document.getElementById('serverList');
+      if (cachedGuilds.length === 0) {
+        list.innerHTML = '<div class="muted">Brimstone is not in any servers yet.</div>';
+        return;
       }
+
+      list.innerHTML = '';
+      cachedGuilds.forEach(g => {
+        const card = document.createElement('div');
+        card.className = 'server-card';
+
+        const left = document.createElement('div');
+        left.className = 'server-left';
+
+        const icon = document.createElement('div');
+        icon.className = 'server-icon';
+        if (g.icon) {
+          const img = document.createElement('img');
+          img.src = `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=64`;
+          img.alt = g.name;
+          icon.appendChild(img);
+        } else {
+          icon.textContent = initials(g.name);
+        }
+
+        const info = document.createElement('div');
+        const name = document.createElement('div');
+        name.className = 'server-name';
+        name.textContent = g.name;
+        const id = document.createElement('div');
+        id.className = 'server-id';
+        id.textContent = g.id;
+        info.appendChild(name);
+        info.appendChild(id);
+
+        left.appendChild(icon);
+        left.appendChild(info);
+
+        const arrow = document.createElement('div');
+        arrow.className = 'server-arrow';
+        arrow.textContent = '→';
+
+        card.appendChild(left);
+        card.appendChild(arrow);
+        card.onclick = () => navigateToServer(g.id);
+        list.appendChild(card);
+      });
     }
 
-    guildSelect.addEventListener('change', () => {
-      if (guildSelect.value) {
-        loadSettings(guildSelect.value);
+    async function renderSettingsPage(guildId) {
+      currentGuildId = guildId;
+      document.getElementById('serversPage').style.display = 'none';
+      document.getElementById('settingsPage').style.display = 'block';
+      document.getElementById('saveStatus').textContent = '';
+
+      const guild = cachedGuilds.find(g => g.id === guildId);
+      document.getElementById('settingsTitle').textContent = guild
+        ? `${guild.name} — Settings`
+        : `Server ${guildId} — Settings`;
+
+      const res = await fetch(`/api/guilds/${encodeURIComponent(guildId)}/settings`);
+      const cfg = await res.json();
+      document.getElementById('testSetting1').checked = !!cfg.test_setting_1;
+      document.getElementById('testSetting2').checked = !!cfg.test_setting_2;
+    }
+
+    function navigateToServer(guildId) {
+      history.pushState({ guildId }, '', `/server/${encodeURIComponent(guildId)}`);
+      renderSettingsPage(guildId);
+    }
+
+    function navigateToHome() {
+      history.pushState({}, '', '/');
+      renderServersPage();
+    }
+
+    document.getElementById('backBtn').addEventListener('click', navigateToHome);
+
+    window.addEventListener('popstate', () => {
+      const gid = getRouteGuildId();
+      if (gid) {
+        renderSettingsPage(gid);
+      } else {
+        renderServersPage();
       }
     });
 
-    settingsForm.addEventListener('submit', async (e) => {
+    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!guildSelect.value) return;
+      if (!currentGuildId) return;
+
+      const saveStatus = document.getElementById('saveStatus');
       saveStatus.textContent = 'Saving...';
 
-      const res = await fetch(`/api/guilds/${guildSelect.value}/settings`, {
+      const res = await fetch(`/api/guilds/${encodeURIComponent(currentGuildId)}/settings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          test_setting_1: testSetting1.checked,
-          test_setting_2: testSetting2.checked
+          test_setting_1: document.getElementById('testSetting1').checked,
+          test_setting_2: document.getElementById('testSetting2').checked
         })
       });
 
       saveStatus.textContent = res.ok ? 'Saved.' : 'Failed to save.';
     });
+
+    async function init() {
+      const botStatus = document.getElementById('botStatus');
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        if (!data.ok) {
+          botStatus.textContent = data.error || 'Error connecting to Discord.';
+          document.getElementById('serverList').innerHTML =
+            `<div class="muted">${data.error || 'Failed to load servers.'}</div>`;
+          return;
+        }
+
+        botStatus.textContent = `Connected as ${data.bot.username} (${data.bot.id})`;
+        cachedGuilds = data.guilds || [];
+
+        const gid = getRouteGuildId();
+        if (gid) {
+          await renderSettingsPage(gid);
+        } else {
+          renderServersPage();
+        }
+      } catch (err) {
+        botStatus.textContent = 'Offline';
+        document.getElementById('serverList').innerHTML =
+          '<div class="muted">Failed to reach local Brimstone server.</div>';
+      }
+    }
 
     init();
   </script>

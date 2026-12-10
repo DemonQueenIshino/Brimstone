@@ -257,7 +257,7 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
         path = target.substr(0, q);
     }
 
-    if (method == "GET" && path == "/") {
+    if (method == "GET" && (path == "/" || path.rfind("/server/", 0) == 0)) {
         const std::string html_path = (std::filesystem::path(config_.web_root) / "index.html").string();
         std::string html = read_file_bytes(html_path);
         if (html.empty()) {
