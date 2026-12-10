@@ -1,6 +1,5 @@
 #include "settings_store.hpp"
 
-#include <algorithm>
 #include <cctype>
 #include <fstream>
 
@@ -18,15 +17,6 @@ std::string trim_s(const std::string& s) {
         --end;
     }
     return s.substr(start, end - start);
-}
-
-std::string sanitize_single_line(std::string s) {
-    for (char& c : s) {
-        if (c == '\r' || c == '\n') {
-            c = ' ';
-        }
-    }
-    return s;
 }
 
 } // namespace
@@ -48,13 +38,7 @@ GuildSettings SettingsStore::get(const std::string& guild_id) {
 
 bool SettingsStore::save(const std::string& guild_id, const GuildSettings& settings) {
     std::lock_guard<std::mutex> lock(mutex_);
-    GuildSettings clean = settings;
-    if (clean.prefix.empty()) {
-        clean.prefix = "!";
-    }
-    clean.prefix = sanitize_single_line(clean.prefix);
-    clean.welcome_message = sanitize_single_line(clean.welcome_message);
-    map_[guild_id] = std::move(clean);
+    map_[guild_id] = settings;
     return flush_locked();
 }
 
@@ -86,14 +70,10 @@ void SettingsStore::load_locked() {
         std::string val = trim_s(t.substr(eq + 1));
 
         GuildSettings& gs = map_[current_guild];
-        if (key == "Prefix") {
-            gs.prefix = val.empty() ? "!" : val;
-        } else if (key == "WelcomeEnabled") {
-            gs.welcome_enabled = (val == "1" || val == "true");
-        } else if (key == "WelcomeMessage") {
-            gs.welcome_message = val;
-        } else if (key == "ModLogEnabled") {
-            gs.modlog_enabled = (val == "1" || val == "true");
+        if (key == "TestSetting1") {
+            gs.test_setting_1 = (val == "1" || val == "true");
+        } else if (key == "TestSetting2") {
+            gs.test_setting_2 = (val == "1" || val == "true");
         }
     }
 }
@@ -106,10 +86,8 @@ bool SettingsStore::flush_locked() {
     out << "; Brimstone Per-Guild Settings\n\n";
     for (const auto& [guild_id, gs] : map_) {
         out << "[" << guild_id << "]\n"
-            << "Prefix=" << gs.prefix << "\n"
-            << "WelcomeEnabled=" << (gs.welcome_enabled ? "1" : "0") << "\n"
-            << "WelcomeMessage=" << gs.welcome_message << "\n"
-            << "ModLogEnabled=" << (gs.modlog_enabled ? "1" : "0") << "\n\n";
+            << "TestSetting1=" << (gs.test_setting_1 ? "1" : "0") << "\n"
+            << "TestSetting2=" << (gs.test_setting_2 ? "1" : "0") << "\n\n";
     }
     return out.good();
 }

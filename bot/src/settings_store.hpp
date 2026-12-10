@@ -7,10 +7,8 @@
 namespace brimstone::bot {
 
 struct GuildSettings {
-    std::string prefix = "!";
-    bool welcome_enabled = false;
-    std::string welcome_message;
-    bool modlog_enabled = false;
+    bool test_setting_1 = false;
+    bool test_setting_2 = false;
 };
 
 class SettingsStore {
