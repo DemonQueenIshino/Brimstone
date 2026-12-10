@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(WIN32)
-    add_executable(BrimstoneActivator WIN32
+    add_executable(BrimstoneLauncher WIN32
         src/main.cpp
         src/activator_window.cpp
         src/bot_runner.cpp
@@ -14,31 +14,31 @@ if(WIN32)
         src/discord_client.cpp
     )
 
-    target_compile_definitions(BrimstoneActivator PRIVATE
+    target_compile_definitions(BrimstoneLauncher PRIVATE
         UNICODE
         _UNICODE
         WIN32_LEAN_AND_MEAN
         NOMINMAX
     )
 
-    target_link_libraries(BrimstoneActivator PRIVATE
+    target_link_libraries(BrimstoneLauncher PRIVATE
         winhttp
         comctl32
     )
 
     if(MSVC)
         # Static CRT for zero-dependency deployment on Windows 10 IoT Enterprise LTSC 2021
-        set_property(TARGET BrimstoneActivator PROPERTY
+        set_property(TARGET BrimstoneLauncher PROPERTY
             MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-        target_compile_options(BrimstoneActivator PRIVATE /W4 /utf-8)
+        target_compile_options(BrimstoneLauncher PRIVATE /W4 /utf-8)
     else()
         # MinGW-w64 static linking + Unicode wWinMain entry
-        target_link_options(BrimstoneActivator PRIVATE
+        target_link_options(BrimstoneLauncher PRIVATE
             -municode
             -static
             -static-libgcc
             -static-libstdc++
         )
-        target_compile_options(BrimstoneActivator PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(BrimstoneLauncher PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 endif()

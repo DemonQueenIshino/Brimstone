@@ -5,6 +5,8 @@
 #endif
 #include <windows.h>
 
+#include <filesystem>
+
 namespace brimstone {
 
 namespace {
@@ -22,6 +24,15 @@ std::wstring utf8_to_wide_br(const std::string& s) {
     return out;
 }
 
+std::filesystem::path get_activator_dir() {
+    wchar_t buf[MAX_PATH]{};
+    DWORD len = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) {
+        return std::filesystem::current_path();
+    }
+    return std::filesystem::path(buf).parent_path();
+}
+
 } // namespace
 
 BotRunner::~BotRunner() {
@@ -36,12 +47,33 @@ void BotRunner::start(const BotConfig& config, StatusCallback on_status) {
     stop();
     stop_requested_.store(false);
 
-    if (config.bot_executable.empty()) {
-        gateway_.start(config.bot_token, std::move(on_status));
+    const std::filesystem::path exe_dir = get_activator_dir();
+    std::filesystem::path target_exe;
+
+    if (!config.bot_executable.empty()) {
+        target_exe = std::filesystem::u8path(config.bot_executable);
+        if (target_exe.is_relative()) {
+            target_exe = exe_dir / target_exe;
+        }
+    } else {
+        target_exe = exe_dir / L"BrimstoneBot.exe";
+    }
+
+    std::error_code ec;
+    if (!std::filesystem::exists(target_exe, ec)) {
+        if (config.bot_executable.empty()) {
+            // Fallback to built-in gateway only if BrimstoneBot.exe is not present alongside launcher.
+            gateway_.start(config.bot_token, std::move(on_status));
+            return;
+        }
+        if (on_status) {
+            on_status("Bot executable not found: " + target_exe.u8string(), true);
+        }
         return;
     }
 
-    // Launch external bot executable with credentials passed via environment variables.
+    // Launch BrimstoneBot.exe with launcher marker and credentials in environment variables.
+    SetEnvironmentVariableW(L"BRIMSTONE_LAUNCHED_BY_LAUNCHER", L"1");
     SetEnvironmentVariableW(L"DISCORD_TOKEN", utf8_to_wide_br(config.bot_token).c_str());
     if (!config.application_id.empty()) {
         SetEnvironmentVariableW(L"DISCORD_APP_ID", utf8_to_wide_br(config.application_id).c_str());
@@ -52,7 +84,8 @@ void BotRunner::start(const BotConfig& config, StatusCallback on_status) {
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
 
-    std::wstring cmd = L"\"" + utf8_to_wide_br(config.bot_executable) + L"\"";
+    std::wstring cmd = L"\"" + target_exe.wstring() + L"\"";
+    std::wstring cwd = target_exe.parent_path().wstring();
     if (!CreateProcessW(
             nullptr,
             cmd.data(),
@@ -61,7 +94,7 @@ void BotRunner::start(const BotConfig& config, StatusCallback on_status) {
             FALSE,
             CREATE_NO_WINDOW,
             nullptr,
-            nullptr,
+            cwd.c_str(),
             &si,
             &pi)) {
         if (on_status) {
@@ -75,7 +108,7 @@ void BotRunner::start(const BotConfig& config, StatusCallback on_status) {
     proc_running_.store(true);
 
     if (on_status) {
-        on_status("Connected & Running (External Process)", false);
+        on_status("Connected & Running (BrimstoneBot.exe)", false);
     }
 
     proc_monitor_ = std::thread(&BotRunner::monitor_process, this, pi.hProcess, std::move(on_status));
