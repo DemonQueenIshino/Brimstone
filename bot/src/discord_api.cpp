@@ -359,4 +359,25 @@ bool send_interaction_reply(
     return true;
 }
 
+std::string fetch_message_content(
+    const std::string& bot_token,
+    const std::string& channel_id,
+    const std::string& message_id) {
+    if (bot_token.empty() || channel_id.empty() || message_id.empty()) {
+        return {};
+    }
+
+    const std::string path_utf8 =
+        "/api/v10/channels/" + channel_id + "/messages/" + message_id;
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token)
+    };
+
+    HttpResponse resp = discord_request(L"GET", utf8_to_wide(path_utf8).c_str(), headers, "");
+    if (!resp.error.empty() || resp.status != 200) {
+        return {};
+    }
+    return json::get_string(resp.body, "content").value_or("");
+}
+
 } // namespace brimstone::bot

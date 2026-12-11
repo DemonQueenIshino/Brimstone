@@ -7,8 +7,13 @@
 
 namespace brimstone::bot {
 
+struct ReactionMessage {
+    std::string id;
+    std::string channel_id;
+};
+
 struct GuildSettings {
-    std::vector<std::string> reaction_message_ids;
+    std::vector<ReactionMessage> reaction_messages;
 };
 
 class SettingsStore {
@@ -16,7 +21,10 @@ public:
     explicit SettingsStore(std::string ini_path);
 
     GuildSettings get(const std::string& guild_id);
-    bool add_reaction_message(const std::string& guild_id, const std::string& message_id);
+    bool add_reaction_message(
+        const std::string& guild_id,
+        const std::string& message_id,
+        const std::string& channel_id = "");
 
 private:
     void load_locked();

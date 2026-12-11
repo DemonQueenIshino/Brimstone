@@ -59,4 +59,10 @@ bool send_interaction_reply(
     const std::string& content,
     bool ephemeral = true);
 
+// Fetches a single Discord message's live text content via GET /api/v10/channels/{channel_id}/messages/{message_id}.
+std::string fetch_message_content(
+    const std::string& bot_token,
+    const std::string& channel_id,
+    const std::string& message_id);
+
 } // namespace brimstone::bot

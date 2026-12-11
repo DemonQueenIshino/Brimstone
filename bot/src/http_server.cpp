@@ -307,11 +307,18 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
             out << "{"
                 << "\"guild_id\":\"" << json::escape(guild_id) << "\","
                 << "\"reaction_messages\":[";
-            for (size_t i = 0; i < gs.reaction_message_ids.size(); ++i) {
+            for (size_t i = 0; i < gs.reaction_messages.size(); ++i) {
                 if (i > 0) {
                     out << ",";
                 }
-                out << "\"" << json::escape(gs.reaction_message_ids[i]) << "\"";
+                const auto& rm = gs.reaction_messages[i];
+                const std::string live_content =
+                    fetch_message_content(config_.bot_token, rm.channel_id, rm.id);
+                out << "{"
+                    << "\"id\":\"" << json::escape(rm.id) << "\","
+                    << "\"channel_id\":\"" << json::escape(rm.channel_id) << "\","
+                    << "\"content\":\"" << json::escape(live_content) << "\""
+                    << "}";
             }
             out << "]}";
             send_response(sock, 200, "OK", "application/json", out.str());

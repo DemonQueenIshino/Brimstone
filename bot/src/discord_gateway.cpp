@@ -399,8 +399,20 @@ void DiscordGateway::run_loop(std::string token) {
                                             const auto target_msg_id = json::get_string(*cmd_data, "target_id");
                                             if (cmd_name && *cmd_name == "Set Reaction Message") {
                                                 if (guild_id && target_msg_id && !target_msg_id->empty()) {
-                                                    settings_->add_reaction_message(*guild_id, *target_msg_id);
+                                                    std::string channel_id = json::get_string(*data_obj, "channel_id").value_or("");
+                                                    if (auto resolved = json::get_object(*cmd_data, "resolved")) {
+                                                        if (auto messages = json::get_object(*resolved, "messages")) {
+                                                            if (auto target_msg = json::get_object(*messages, *target_msg_id)) {
+                                                                if (auto ch = json::get_string(*target_msg, "channel_id")) {
+                                                                    channel_id = *ch;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    settings_->add_reaction_message(*guild_id, *target_msg_id, channel_id);
                                                     std::cout << "Saved reaction role message " << *target_msg_id
+                                                              << (channel_id.empty() ? "" : (" (channel " + channel_id + ")"))
                                                               << " for server " << *guild_id << ".\n";
 
                                                     std::string reply_text =

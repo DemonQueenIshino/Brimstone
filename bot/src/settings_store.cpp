@@ -1,9 +1,7 @@
 #include "settings_store.hpp"
 
-#include <algorithm>
 #include <cctype>
 #include <fstream>
-#include <sstream>
 
 namespace brimstone::bot {
 
@@ -21,14 +19,24 @@ std::string trim_s(const std::string& s) {
     return s.substr(start, end - start);
 }
 
-std::vector<std::string> split_csv(const std::string& s) {
-    std::vector<std::string> out;
+std::vector<ReactionMessage> parse_reaction_messages_csv(const std::string& s) {
+    std::vector<ReactionMessage> out;
     size_t pos = 0;
     while (pos < s.size()) {
         size_t comma = s.find(',', pos);
         std::string item = trim_s(comma == std::string::npos ? s.substr(pos) : s.substr(pos, comma - pos));
         if (!item.empty()) {
-            out.push_back(std::move(item));
+            size_t colon = item.find(':');
+            if (colon != std::string::npos) {
+                ReactionMessage rm;
+                rm.channel_id = trim_s(item.substr(0, colon));
+                rm.id = trim_s(item.substr(colon + 1));
+                if (!rm.id.empty()) {
+                    out.push_back(std::move(rm));
+                }
+            } else {
+                out.push_back(ReactionMessage{item, ""});
+            }
         }
         if (comma == std::string::npos) {
             break;
@@ -55,16 +63,25 @@ GuildSettings SettingsStore::get(const std::string& guild_id) {
     return GuildSettings{};
 }
 
-bool SettingsStore::add_reaction_message(const std::string& guild_id, const std::string& message_id) {
+bool SettingsStore::add_reaction_message(
+    const std::string& guild_id,
+    const std::string& message_id,
+    const std::string& channel_id) {
     if (guild_id.empty() || message_id.empty()) {
         return false;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    auto& ids = map_[guild_id].reaction_message_ids;
-    if (std::find(ids.begin(), ids.end(), message_id) != ids.end()) {
-        return true; // Already recorded
+    auto& msgs = map_[guild_id].reaction_messages;
+    for (auto& m : msgs) {
+        if (m.id == message_id) {
+            if (!channel_id.empty() && m.channel_id != channel_id) {
+                m.channel_id = channel_id;
+                return flush_locked();
+            }
+            return true;
+        }
     }
-    ids.push_back(message_id);
+    msgs.push_back(ReactionMessage{message_id, channel_id});
     return flush_locked();
 }
 
@@ -96,7 +113,7 @@ void SettingsStore::load_locked() {
         std::string val = trim_s(t.substr(eq + 1));
 
         if (key == "ReactionMessages") {
-            map_[current_guild].reaction_message_ids = split_csv(val);
+            map_[current_guild].reaction_messages = parse_reaction_messages_csv(val);
         }
     }
 }
@@ -110,11 +127,16 @@ bool SettingsStore::flush_locked() {
     for (const auto& [guild_id, gs] : map_) {
         out << "[" << guild_id << "]\n"
             << "ReactionMessages=";
-        for (size_t i = 0; i < gs.reaction_message_ids.size(); ++i) {
+        for (size_t i = 0; i < gs.reaction_messages.size(); ++i) {
             if (i > 0) {
                 out << ",";
             }
-            out << gs.reaction_message_ids[i];
+            const auto& m = gs.reaction_messages[i];
+            if (!m.channel_id.empty()) {
+                out << m.channel_id << ":" << m.id;
+            } else {
+                out << m.id;
+            }
         }
         out << "\n\n";
     }

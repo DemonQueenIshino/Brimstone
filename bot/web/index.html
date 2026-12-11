@@ -161,9 +161,10 @@
       background: #000000;
       border: 1px solid #ffffff;
       border-radius: 0;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.92rem;
+      font-size: 0.95rem;
       color: #ffffff;
+      white-space: pre-wrap;
+      word-break: break-word;
       margin-bottom: 8px;
     }
     .rr-item:last-child {
@@ -293,10 +294,14 @@
       }
 
       listEl.innerHTML = '';
-      msgs.forEach(msgId => {
+      msgs.forEach(msg => {
         const row = document.createElement('div');
         row.className = 'rr-item';
-        row.textContent = msgId;
+        if (typeof msg === 'string') {
+          row.textContent = msg;
+        } else {
+          row.textContent = msg.content && msg.content.trim().length > 0 ? msg.content : msg.id;
+        }
         listEl.appendChild(row);
       });
     }
