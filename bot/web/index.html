@@ -274,10 +274,91 @@
       margin-top: 2px;
     }
     .rx-col-role {
-      font-size: 0.88rem;
-      color: #cfcfcf;
-      text-align: right;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .rx-role-clear {
+      display: none;
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      background: transparent;
+      border: 1px solid #666666;
+      border-radius: 0;
+      color: #a8a8a8;
+      font-size: 0.85rem;
+      line-height: 1;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+    }
+    .rx-role-clear.visible {
+      display: inline-flex;
+    }
+    .rx-role-clear:hover {
+      color: #ffffff;
+      border-color: #cfcfcf;
+      background: #2b2b2b;
+    }
+    .rx-role-input-wrap {
+      position: relative;
+    }
+    .rx-role-input {
+      width: 150px;
+      padding: 3px 8px;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .rx-role-input::placeholder {
+      color: #888888;
+    }
+    .rx-role-input:focus {
+      background: #141414;
+      border-color: #cfcfcf;
+    }
+    .rx-role-menu {
+      display: none;
+      position: absolute;
+      left: 0;
+      top: 100%;
+      z-index: 30;
+      width: 190px;
+      max-height: 200px;
+      overflow-y: auto;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+    }
+    .rx-role-menu.open {
+      display: block;
+    }
+    .rx-role-option {
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      color: #ffffff;
+      cursor: pointer;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      border-bottom: 1px solid #1c1c1c;
+    }
+    .rx-role-option:last-child {
+      border-bottom: none;
+    }
+    .rx-role-option:hover {
+      background: #2b2b2b;
+    }
+    .rx-role-empty {
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      color: #888888;
     }
     .rx-count-wrap {
       position: relative;
@@ -527,18 +608,128 @@
               colMeta.appendChild(nameEl);
               colMeta.appendChild(idEl);
 
-              // Right: Tied role (or "none")
+              // Right: Searchable role tie box + grey clear X button
               const colRole = document.createElement('div');
               colRole.className = 'rx-col-role';
-              if (rx.role_id && roles[rx.role_id]) {
-                const roleObj = roles[rx.role_id];
-                colRole.textContent = `@${roleObj.name}`;
-                if (roleObj.color) {
-                  colRole.style.color = roleObj.color;
+
+              const clearBtn = document.createElement('button');
+              clearBtn.type = 'button';
+              clearBtn.className = 'rx-role-clear';
+              clearBtn.title = 'Clear tied role';
+              clearBtn.textContent = '×';
+
+              const inputWrap = document.createElement('div');
+              inputWrap.className = 'rx-role-input-wrap';
+
+              const roleInput = document.createElement('input');
+              roleInput.type = 'text';
+              roleInput.className = 'rx-role-input';
+              roleInput.placeholder = 'none';
+              roleInput.autocomplete = 'off';
+
+              const roleMenu = document.createElement('div');
+              roleMenu.className = 'rx-role-menu';
+
+              let tiedRoleId = (rx.role_id && roles[rx.role_id]) ? rx.role_id : '';
+              const emojiKey = rx.emoji_key || (rx.id ? rx.id : (
+                typeof window.getUnicodeEmojiInfo === 'function'
+                  ? window.getUnicodeEmojiInfo(rx.name).id
+                  : ''
+              ));
+
+              const assignableRoles = Object.entries(roles)
+                .filter(([rid, r]) => rid !== guildId && r.name !== '@everyone')
+                .map(([rid, r]) => ({ id: rid, name: r.name, color: r.color || '' }))
+                .sort((a, b) => a.name.localeCompare(b.name));
+
+              function syncRoleInputDisplay() {
+                if (tiedRoleId && roles[tiedRoleId]) {
+                  roleInput.value = roles[tiedRoleId].name;
+                  roleInput.style.color = roles[tiedRoleId].color || '#ffffff';
+                  clearBtn.classList.add('visible');
+                } else {
+                  roleInput.value = '';
+                  roleInput.style.color = '#ffffff';
+                  clearBtn.classList.remove('visible');
                 }
-              } else {
-                colRole.textContent = 'none';
               }
+
+              async function saveRoleTie(newRoleId) {
+                const resTie = await fetch(`/api/guilds/${encodeURIComponent(guildId)}/reaction-role`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    message_id: msg.id,
+                    emoji_key: emojiKey,
+                    role_id: newRoleId
+                  })
+                });
+                if (resTie.ok) {
+                  tiedRoleId = newRoleId;
+                }
+                syncRoleInputDisplay();
+              }
+
+              function renderRoleMenu(query) {
+                const q = (query || '').trim().toLowerCase();
+                const filtered = q
+                  ? assignableRoles.filter(r => r.name.toLowerCase().includes(q))
+                  : assignableRoles;
+
+                roleMenu.innerHTML = '';
+                if (filtered.length === 0) {
+                  const empty = document.createElement('div');
+                  empty.className = 'rx-role-empty';
+                  empty.textContent = 'No matching roles';
+                  roleMenu.appendChild(empty);
+                } else {
+                  filtered.forEach(r => {
+                    const opt = document.createElement('div');
+                    opt.className = 'rx-role-option';
+                    opt.textContent = r.name;
+                    if (r.color) {
+                      opt.style.color = r.color;
+                    }
+                    opt.addEventListener('mousedown', (e) => {
+                      e.preventDefault();
+                      roleMenu.classList.remove('open');
+                      roleInput.blur();
+                      saveRoleTie(r.id);
+                    });
+                    roleMenu.appendChild(opt);
+                  });
+                }
+                roleMenu.classList.add('open');
+              }
+
+              roleInput.addEventListener('focus', () => {
+                roleInput.style.color = '#ffffff';
+                if (tiedRoleId) {
+                  roleInput.select();
+                }
+                renderRoleMenu('');
+              });
+
+              roleInput.addEventListener('input', () => {
+                renderRoleMenu(roleInput.value);
+              });
+
+              roleInput.addEventListener('blur', () => {
+                roleMenu.classList.remove('open');
+                syncRoleInputDisplay();
+              });
+
+              clearBtn.addEventListener('click', () => {
+                roleMenu.classList.remove('open');
+                saveRoleTie('');
+              });
+
+              syncRoleInputDisplay();
+
+              inputWrap.appendChild(roleInput);
+              inputWrap.appendChild(roleMenu);
+              colRole.appendChild(clearBtn);
+              colRole.appendChild(inputWrap);
 
               // Far right: Reaction count + hover tooltip
               const countWrap = document.createElement('div');

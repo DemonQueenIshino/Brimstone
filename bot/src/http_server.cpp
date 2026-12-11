@@ -370,9 +370,16 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
                         out << ",";
                     }
                     const auto& rx = md.reactions[j];
+                    const std::string emoji_key = make_emoji_key(rx.emoji_id, rx.emoji_name);
+                    std::string tied_role_id;
+                    if (auto tit = rm.role_ties.find(emoji_key); tit != rm.role_ties.end()) {
+                        tied_role_id = tit->second;
+                    }
                     out << "{"
                         << "\"id\":\"" << json::escape(rx.emoji_id) << "\","
                         << "\"name\":\"" << json::escape(rx.emoji_name) << "\","
+                        << "\"emoji_key\":\"" << json::escape(emoji_key) << "\","
+                        << "\"role_id\":\"" << json::escape(tied_role_id) << "\","
                         << "\"animated\":" << (rx.animated ? "true" : "false") << ","
                         << "\"count\":" << rx.count << ","
                         << "\"users\":[";
@@ -388,6 +395,26 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
             }
             out << "]}";
             send_response(sock, 200, "OK", "application/json", out.str());
+        } else {
+            send_response(sock, 405, "Method Not Allowed", "application/json", "{\"error\":\"Method not allowed.\"}");
+        }
+    } else if (path.rfind("/api/guilds/", 0) == 0 && path.size() > 26 &&
+               path.compare(path.size() - 14, 14, "/reaction-role") == 0) {
+        const std::string guild_id = path.substr(12, path.size() - 12 - 14);
+        if (method == "POST") {
+            const std::string message_id = json::get_string(body, "message_id").value_or("");
+            const std::string emoji_key = json::get_string(body, "emoji_key").value_or("");
+            const std::string role_id = json::get_string(body, "role_id").value_or("");
+
+            if (message_id.empty() || emoji_key.empty()) {
+                send_response(sock, 400, "Bad Request", "application/json",
+                              "{\"error\":\"message_id and emoji_key are required.\"}");
+            } else if (settings_.set_reaction_role_tie(guild_id, message_id, emoji_key, role_id)) {
+                send_response(sock, 200, "OK", "application/json", "{\"ok\":true}");
+            } else {
+                send_response(sock, 404, "Not Found", "application/json",
+                              "{\"error\":\"Reaction message not found for this server.\"}");
+            }
         } else {
             send_response(sock, 405, "Method Not Allowed", "application/json", "{\"error\":\"Method not allowed.\"}");
         }
