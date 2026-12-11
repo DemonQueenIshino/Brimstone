@@ -374,8 +374,15 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
                         << "\"id\":\"" << json::escape(rx.emoji_id) << "\","
                         << "\"name\":\"" << json::escape(rx.emoji_name) << "\","
                         << "\"animated\":" << (rx.animated ? "true" : "false") << ","
-                        << "\"count\":" << rx.count
-                        << "}";
+                        << "\"count\":" << rx.count << ","
+                        << "\"users\":[";
+                    for (size_t k = 0; k < rx.users.size(); ++k) {
+                        if (k > 0) {
+                            out << ",";
+                        }
+                        out << "\"" << json::escape(rx.users[k]) << "\"";
+                    }
+                    out << "]}";
                 }
                 out << "]}";
             }

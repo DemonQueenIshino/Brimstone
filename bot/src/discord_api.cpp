@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <cstdio>
 #include <iostream>
 #include <utility>
 #include <vector>
@@ -441,6 +442,24 @@ MessageRenderData fetch_message_data(
         }
     }
 
+    auto url_encode_segment = [](const std::string& value) -> std::string {
+        std::string encoded;
+        encoded.reserve(value.size() * 3);
+        for (unsigned char c : value) {
+            if ((c >= 'A' && c <= 'Z') ||
+                (c >= 'a' && c <= 'z') ||
+                (c >= '0' && c <= '9') ||
+                c == '-' || c == '_' || c == '.' || c == '~') {
+                encoded += static_cast<char>(c);
+            } else {
+                char hex[4];
+                std::snprintf(hex, sizeof(hex), "%%%02X", c);
+                encoded += hex;
+            }
+        }
+        return encoded;
+    };
+
     // Extract "reactions" array: [{ "count": 1, "emoji": { "id": "...", "name": "...", "animated": false } }, ...]
     if (const std::string reactions_json = extract_array("reactions"); !reactions_json.empty()) {
         for (const auto& robj : json::split_object_array(reactions_json)) {
@@ -454,6 +473,24 @@ MessageRenderData fetch_message_data(
                 rx.animated = json::get_bool(*emoji_obj, "animated").value_or(false);
             }
             if (!rx.emoji_name.empty() || !rx.emoji_id.empty()) {
+                const std::string emoji_param = rx.emoji_id.empty()
+                    ? url_encode_segment(rx.emoji_name)
+                    : url_encode_segment(rx.emoji_name + ":" + rx.emoji_id);
+                const std::string rx_path =
+                    "/api/v10/channels/" + channel_id + "/messages/" + message_id +
+                    "/reactions/" + emoji_param + "?limit=100";
+                HttpResponse users_resp =
+                    discord_request(L"GET", utf8_to_wide(rx_path).c_str(), headers, "");
+                if (users_resp.error.empty() && users_resp.status == 200) {
+                    for (const auto& uobj : json::split_object_array(users_resp.body)) {
+                        std::string gname = json::get_string(uobj, "global_name").value_or("");
+                        std::string uname = json::get_string(uobj, "username").value_or("");
+                        std::string display = !gname.empty() ? gname : uname;
+                        if (!display.empty()) {
+                            rx.users.push_back(std::move(display));
+                        }
+                    }
+                }
                 out.reactions.push_back(std::move(rx));
             }
         }

@@ -230,13 +230,17 @@
       font-size: 0.9rem;
     }
     .rx-row {
+      position: relative;
       display: grid;
-      grid-template-columns: 48px 1fr auto;
+      grid-template-columns: 48px 1fr auto auto;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
       padding: 8px 12px;
       background: #000000;
       border-bottom: 1px solid #2e2e2e;
+    }
+    .rx-row:hover {
+      background: #141414;
     }
     .rx-row:last-child {
       border-bottom: none;
@@ -274,6 +278,49 @@
       color: #cfcfcf;
       text-align: right;
       white-space: nowrap;
+    }
+    .rx-col-count {
+      min-width: 34px;
+      padding: 2px 8px;
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #ffffff;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .rx-users-tooltip {
+      display: none;
+      position: absolute;
+      right: 12px;
+      top: calc(100% + 2px);
+      z-index: 20;
+      min-width: 170px;
+      max-width: 260px;
+      max-height: 220px;
+      overflow-y: auto;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      padding: 6px 0;
+    }
+    .rx-row:hover .rx-users-tooltip {
+      display: block;
+    }
+    .rx-user-entry {
+      padding: 4px 10px;
+      font-size: 0.85rem;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rx-user-empty {
+      padding: 4px 10px;
+      font-size: 0.85rem;
+      color: #a8a8a8;
     }
     .muted {
       color: #a8a8a8;
@@ -484,9 +531,34 @@
                 colRole.textContent = 'none';
               }
 
+              // Far right: Reaction count
+              const colCount = document.createElement('div');
+              colCount.className = 'rx-col-count';
+              colCount.textContent = String(rx.count || 0);
+
+              // Hover tooltip: vertical list of users who reacted
+              const tooltip = document.createElement('div');
+              tooltip.className = 'rx-users-tooltip';
+              const users = rx.users || [];
+              if (users.length === 0) {
+                const emptyUser = document.createElement('div');
+                emptyUser.className = 'rx-user-empty';
+                emptyUser.textContent = 'No users found';
+                tooltip.appendChild(emptyUser);
+              } else {
+                users.forEach(uname => {
+                  const uEl = document.createElement('div');
+                  uEl.className = 'rx-user-entry';
+                  uEl.textContent = uname;
+                  tooltip.appendChild(uEl);
+                });
+              }
+
               rxRow.appendChild(colEmoji);
               rxRow.appendChild(colMeta);
               rxRow.appendChild(colRole);
+              rxRow.appendChild(colCount);
+              rxRow.appendChild(tooltip);
               rxList.appendChild(rxRow);
             });
           }

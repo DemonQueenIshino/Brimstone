@@ -75,6 +75,7 @@ struct ReactionRef {
     std::string emoji_name;
     bool animated = false;
     int count = 0;
+    std::vector<std::string> users;
 };
 
 struct MessageRenderData {
