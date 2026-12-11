@@ -266,6 +266,14 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
         } else {
             send_response(sock, 200, "OK", "text/html; charset=utf-8", html);
         }
+    } else if (method == "GET" && path == "/emoji_names.js") {
+        const std::string js_path = (std::filesystem::path(config_.web_root) / "emoji_names.js").string();
+        std::string js = read_file_bytes(js_path);
+        if (js.empty()) {
+            send_response(sock, 404, "Not Found", "text/plain; charset=utf-8", "Not Found");
+        } else {
+            send_response(sock, 200, "OK", "application/javascript; charset=utf-8", js);
+        }
     } else if (method == "GET" && path == "/api/status") {
         BotStatusData st = fetch_bot_status(config_.bot_token);
         if (!st.ok) {

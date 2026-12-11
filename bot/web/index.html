@@ -163,12 +163,14 @@
       border-radius: 0;
       font-size: 0.95rem;
       color: #ffffff;
-      white-space: pre-wrap;
-      word-break: break-word;
       margin-bottom: 8px;
     }
     .rr-item:last-child {
       margin-bottom: 0;
+    }
+    .rr-message-text {
+      white-space: pre-wrap;
+      word-break: break-word;
     }
     .discord-emoji {
       width: 1.35em;
@@ -183,28 +185,95 @@
       color: #ffffff;
       font-weight: 600;
     }
-    .rr-reactions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
+    .rx-dropdown {
       margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px solid #2e2e2e;
-    }
-    .rr-reaction-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 3px 8px;
       background: #1c1c1c;
       border: 1px solid #ffffff;
       border-radius: 0;
-      font-size: 0.85rem;
-      color: #ffffff;
     }
-    .rr-reaction-count {
+    .rx-dropdown summary {
+      padding: 8px 12px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #ffffff;
+      cursor: pointer;
+      user-select: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .rx-dropdown summary::-webkit-details-marker {
+      display: none;
+    }
+    .rx-dropdown summary::after {
+      content: "▼";
+      font-size: 0.7rem;
       color: #cfcfcf;
-      font-size: 0.8rem;
+    }
+    .rx-dropdown[open] summary {
+      border-bottom: 1px solid #ffffff;
+    }
+    .rx-dropdown[open] summary::after {
+      content: "▲";
+    }
+    .rx-dropdown summary:hover {
+      background: #2b2b2b;
+    }
+    .rx-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .rx-empty {
+      padding: 10px 12px;
+      color: #a8a8a8;
+      font-size: 0.9rem;
+    }
+    .rx-row {
+      display: grid;
+      grid-template-columns: 48px 1fr auto;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 12px;
+      background: #000000;
+      border-bottom: 1px solid #2e2e2e;
+    }
+    .rx-row:last-child {
+      border-bottom: none;
+    }
+    .rx-col-emoji {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.35rem;
+    }
+    .rx-col-emoji img {
+      width: 24px;
+      height: 24px;
+      object-fit: contain;
+    }
+    .rx-col-meta {
+      min-width: 0;
+    }
+    .rx-emoji-name {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: #ffffff;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .rx-emoji-id {
+      font-size: 0.78rem;
+      color: #a8a8a8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      margin-top: 2px;
+    }
+    .rx-col-role {
+      font-size: 0.88rem;
+      color: #cfcfcf;
+      text-align: right;
+      white-space: nowrap;
     }
     .muted {
       color: #a8a8a8;
@@ -240,6 +309,7 @@
     </section>
   </main>
 
+  <script src="/emoji_names.js"></script>
   <script>
     let cachedGuilds = [];
     let currentGuildId = null;
@@ -339,42 +409,90 @@
           row.textContent = msg;
         } else {
           const textDiv = document.createElement('div');
+          textDiv.className = 'rr-message-text';
           const text = (msg.content && msg.content.trim().length > 0) ? msg.content : msg.id;
           appendRenderedDiscordContent(textDiv, text, msg.mentions || {}, roles, channels);
           row.appendChild(textDiv);
 
           const reactions = msg.reactions || [];
-          const rxBar = document.createElement('div');
-          rxBar.className = 'rr-reactions';
+          const rxDetails = document.createElement('details');
+          rxDetails.className = 'rx-dropdown';
+
+          const rxSummary = document.createElement('summary');
+          rxSummary.textContent = 'Reactions';
+          rxDetails.appendChild(rxSummary);
+
+          const rxList = document.createElement('div');
+          rxList.className = 'rx-list';
           if (reactions.length === 0) {
-            const none = document.createElement('span');
-            none.className = 'muted';
+            const none = document.createElement('div');
+            none.className = 'rx-empty';
             none.textContent = 'No reactions yet';
-            rxBar.appendChild(none);
+            rxList.appendChild(none);
           } else {
             reactions.forEach(rx => {
-              const chip = document.createElement('span');
-              chip.className = 'rr-reaction-chip';
+              const rxRow = document.createElement('div');
+              rxRow.className = 'rx-row';
+
+              // Left: Emoji
+              const colEmoji = document.createElement('div');
+              colEmoji.className = 'rx-col-emoji';
               if (rx.id) {
                 const img = document.createElement('img');
-                img.className = 'discord-emoji';
                 img.src = `https://cdn.discordapp.com/emojis/${rx.id}.${rx.animated ? 'gif' : 'webp'}?size=32`;
                 img.alt = `:${rx.name}:`;
                 img.title = `:${rx.name}:`;
-                chip.appendChild(img);
+                colEmoji.appendChild(img);
               } else {
-                const emojiSpan = document.createElement('span');
-                emojiSpan.textContent = rx.name;
-                chip.appendChild(emojiSpan);
+                colEmoji.textContent = rx.name;
               }
-              const cnt = document.createElement('span');
-              cnt.className = 'rr-reaction-count';
-              cnt.textContent = String(rx.count || 0);
-              chip.appendChild(cnt);
-              rxBar.appendChild(chip);
+
+              // Middle: Emoji name and ID
+              const colMeta = document.createElement('div');
+              colMeta.className = 'rx-col-meta';
+              const nameEl = document.createElement('div');
+              nameEl.className = 'rx-emoji-name';
+              const idEl = document.createElement('div');
+              idEl.className = 'rx-emoji-id';
+              if (rx.id) {
+                nameEl.textContent = `:${rx.name}:`;
+                idEl.textContent = rx.id;
+              } else if (typeof window.getUnicodeEmojiInfo === 'function') {
+                const info = window.getUnicodeEmojiInfo(rx.name);
+                nameEl.textContent = info.name;
+                idEl.textContent = info.id;
+              } else {
+                const cps = Array.from(rx.name || '').map(ch =>
+                  'U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')
+                ).join('-');
+                nameEl.textContent = rx.name;
+                idEl.textContent = `Unicode-${cps}`;
+              }
+              colMeta.appendChild(nameEl);
+              colMeta.appendChild(idEl);
+
+              // Right: Tied role (or "none")
+              const colRole = document.createElement('div');
+              colRole.className = 'rx-col-role';
+              if (rx.role_id && roles[rx.role_id]) {
+                const roleObj = roles[rx.role_id];
+                colRole.textContent = `@${roleObj.name}`;
+                if (roleObj.color) {
+                  colRole.style.color = roleObj.color;
+                }
+              } else {
+                colRole.textContent = 'none';
+              }
+
+              rxRow.appendChild(colEmoji);
+              rxRow.appendChild(colMeta);
+              rxRow.appendChild(colRole);
+              rxList.appendChild(rxRow);
             });
           }
-          row.appendChild(rxBar);
+
+          rxDetails.appendChild(rxList);
+          row.appendChild(rxDetails);
         }
         listEl.appendChild(row);
       });
