@@ -30,6 +30,7 @@ if(WIN32)
         user32
         gdi32
         comctl32
+        bcrypt
     )
 
     if(MSVC)

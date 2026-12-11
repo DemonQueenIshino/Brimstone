@@ -30,8 +30,8 @@ public:
     // Thread-safe: appends a timestamped line to the live log view.
     void append_log(const std::string& line, bool is_error = false);
 
-    // Thread-safe: updates the web UI port displayed in the header bar.
-    void set_web_port(uint16_t port);
+    // Thread-safe: updates the local and optional remote web UI ports displayed in the header bar.
+    void set_web_port(uint16_t local_port, uint16_t remote_port = 0);
 
     // Sets callback invoked asynchronously when user clicks "Sync Commands".
     void set_on_sync_commands(std::function<void()> callback);
@@ -63,6 +63,7 @@ private:
     std::string pending_logs_;
     bool flush_posted_ = false;
     uint16_t web_port_ = 0;
+    uint16_t remote_web_port_ = 0;
     std::function<void()> on_sync_commands_;
 
     HFONT font_ui_ = nullptr;

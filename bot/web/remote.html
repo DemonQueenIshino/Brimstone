@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brimstone</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: #000000;
+      color: #ffffff;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 28px;
+      border-bottom: 1px solid #ffffff;
+      background: #000000;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .bot-status {
+      font-size: 0.9rem;
+      color: #bdbdbd;
+    }
+    .auth-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .auth-user {
+      font-size: 0.9rem;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .auth-btn {
+      display: inline-block;
+      padding: 6px 12px;
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.85rem;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .auth-btn:hover {
+      background: #2b2b2b;
+      border-color: #cfcfcf;
+    }
+    .login-box {
+      padding: 24px;
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+    }
+    .login-box p {
+      margin: 0 0 18px;
+      color: #cfcfcf;
+      font-size: 0.95rem;
+      line-height: 1.45;
+    }
+    .login-cta {
+      display: inline-block;
+      padding: 10px 18px;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .login-cta:hover {
+      background: #2b2b2b;
+      border-color: #cfcfcf;
+    }
+    .login-error {
+      margin-bottom: 16px;
+      padding: 10px 12px;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      color: #ffffff;
+      font-size: 0.9rem;
+    }
+    main {
+      max-width: 720px;
+      margin: 36px auto;
+      padding: 0 20px;
+    }
+    .page-title {
+      margin: 0 0 18px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .server-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .server-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      color: #ffffff;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .server-card:hover {
+      background: #2b2b2b;
+      border-color: #cfcfcf;
+    }
+    .server-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .server-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 0;
+      border: 1px solid #ffffff;
+      background: #2e2e2e;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      font-size: 0.9rem;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .server-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .server-name {
+      font-weight: 600;
+      font-size: 1rem;
+      color: #ffffff;
+    }
+    .server-id {
+      font-size: 0.8rem;
+      color: #a8a8a8;
+      margin-top: 2px;
+    }
+    .server-arrow {
+      color: #cfcfcf;
+      font-size: 1.1rem;
+    }
+    .back-btn {
+      display: inline-block;
+      margin-bottom: 18px;
+      padding: 8px 14px;
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      color: #ffffff;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .back-btn:hover {
+      background: #2b2b2b;
+      border-color: #cfcfcf;
+    }
+    .dropdown-box {
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+    }
+    .dropdown-box summary {
+      padding: 14px 18px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #ffffff;
+      cursor: pointer;
+      user-select: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .dropdown-box summary::-webkit-details-marker {
+      display: none;
+    }
+    .dropdown-box summary::after {
+      content: "▼";
+      font-size: 0.75rem;
+      color: #cfcfcf;
+    }
+    .dropdown-box[open] summary {
+      border-bottom: 1px solid #ffffff;
+    }
+    .dropdown-box[open] summary::after {
+      content: "▲";
+    }
+    .dropdown-box summary:hover {
+      background: #2b2b2b;
+    }
+    .dropdown-content {
+      padding: 16px 18px;
+    }
+    .rr-item {
+      padding: 10px 12px;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      font-size: 0.95rem;
+      color: #ffffff;
+      margin-bottom: 8px;
+    }
+    .rr-item:last-child {
+      margin-bottom: 0;
+    }
+    .rr-message-text {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .discord-emoji {
+      width: 1.35em;
+      height: 1.35em;
+      vertical-align: -0.25em;
+      object-fit: contain;
+    }
+    .discord-pill {
+      display: inline;
+      padding: 1px 4px;
+      background: #2e2e2e;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .rx-dropdown {
+      margin-top: 10px;
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+    }
+    .rx-dropdown summary {
+      padding: 8px 12px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #ffffff;
+      cursor: pointer;
+      user-select: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .rx-dropdown summary::-webkit-details-marker {
+      display: none;
+    }
+    .rx-dropdown summary::after {
+      content: "▼";
+      font-size: 0.7rem;
+      color: #cfcfcf;
+    }
+    .rx-dropdown[open] summary {
+      border-bottom: 1px solid #ffffff;
+    }
+    .rx-dropdown[open] summary::after {
+      content: "▲";
+    }
+    .rx-dropdown summary:hover {
+      background: #2b2b2b;
+    }
+    .rx-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .rx-empty {
+      padding: 10px 12px;
+      color: #a8a8a8;
+      font-size: 0.9rem;
+    }
+    .rx-row {
+      position: relative;
+      display: grid;
+      grid-template-columns: 48px 1fr auto auto;
+      align-items: center;
+      gap: 14px;
+      padding: 8px 12px;
+      background: #000000;
+      border-bottom: 1px solid #2e2e2e;
+    }
+    .rx-row:hover {
+      background: #141414;
+    }
+    .rx-row:last-child {
+      border-bottom: none;
+    }
+    .rx-col-emoji {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.35rem;
+    }
+    .rx-col-emoji img {
+      width: 24px;
+      height: 24px;
+      object-fit: contain;
+    }
+    .rx-col-meta {
+      min-width: 0;
+    }
+    .rx-emoji-name {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: #ffffff;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .rx-emoji-id {
+      font-size: 0.78rem;
+      color: #a8a8a8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      margin-top: 2px;
+    }
+    .rx-col-role {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .rx-role-clear {
+      display: none;
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      background: transparent;
+      border: 1px solid #666666;
+      border-radius: 0;
+      color: #a8a8a8;
+      font-size: 0.85rem;
+      line-height: 1;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+    }
+    .rx-role-clear.visible {
+      display: inline-flex;
+    }
+    .rx-role-clear:hover {
+      color: #ffffff;
+      border-color: #cfcfcf;
+      background: #2b2b2b;
+    }
+    .rx-role-input-wrap {
+      position: relative;
+    }
+    .rx-role-input {
+      width: 150px;
+      padding: 3px 8px;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .rx-role-input::placeholder {
+      color: #888888;
+    }
+    .rx-role-input:focus {
+      background: #141414;
+      border-color: #cfcfcf;
+    }
+    .rx-role-menu {
+      display: none;
+      position: absolute;
+      left: 0;
+      top: 100%;
+      z-index: 30;
+      width: 190px;
+      max-height: 200px;
+      overflow-y: auto;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+    }
+    .rx-role-menu.open {
+      display: block;
+    }
+    .rx-role-option {
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      color: #ffffff;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      border-bottom: 1px solid #1c1c1c;
+    }
+    .rx-role-option:last-child {
+      border-bottom: none;
+    }
+    .rx-role-option:hover {
+      background: #2b2b2b;
+    }
+    .rx-role-empty {
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      color: #888888;
+    }
+    .rx-count-wrap {
+      position: relative;
+      display: inline-block;
+    }
+    .rx-col-count {
+      min-width: 34px;
+      padding: 2px 8px;
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #ffffff;
+      text-align: center;
+      white-space: nowrap;
+      cursor: default;
+    }
+    .rx-count-wrap:hover .rx-col-count {
+      background: #2b2b2b;
+      border-color: #cfcfcf;
+    }
+    .rx-users-tooltip {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: 100%;
+      z-index: 20;
+      min-width: 170px;
+      max-width: 260px;
+      max-height: 220px;
+      overflow-y: auto;
+      background: #000000;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      padding: 6px 0;
+    }
+    .rx-count-wrap:hover .rx-users-tooltip {
+      display: block;
+    }
+    .rx-user-entry {
+      padding: 4px 10px;
+      font-size: 0.85rem;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rx-user-empty {
+      padding: 4px 10px;
+      font-size: 0.85rem;
+      color: #a8a8a8;
+    }
+    .muted {
+      color: #a8a8a8;
+      font-size: 0.95rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Brimstone</h1>
+    <div class="header-right">
+      <div class="bot-status" id="botStatus">Loading...</div>
+      <div class="auth-controls" id="authControls"></div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Discord Login Gate (Remote Web UI only) -->
+    <section id="loginPage" style="display:none;">
+      <h2 class="page-title">Login Required</h2>
+      <div class="login-box">
+        <div class="login-error" id="loginError" style="display:none;"></div>
+        <p>Log in with Discord to view and manage reaction roles for servers where you have Administrator access.</p>
+        <a class="login-cta" id="loginLink" href="/auth/login">Login with Discord</a>
+      </div>
+    </section>
+
+    <!-- Dedicated Server Selector Page -->
+    <section id="serversPage" style="display:none;">
+      <h2 class="page-title">Select a Server</h2>
+      <div id="serverList" class="server-list">
+        <div class="muted">Loading servers...</div>
+      </div>
+    </section>
+
+    <!-- Dedicated Server Settings Sub-Page -->
+    <section id="settingsPage" style="display:none;">
+      <button type="button" class="back-btn" id="backBtn">&larr; Back to Servers</button>
+      <h2 class="page-title" id="settingsTitle">Server Settings</h2>
+      <div class="login-error" id="accessError" style="display:none;"></div>
+      <details class="dropdown-box" id="reactionRolesDropdown">
+        <summary>Reaction Roles</summary>
+        <div class="dropdown-content" id="reactionMessagesList">
+          <div class="muted">no reaction messages set up yet</div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script src="/emoji_names.js"></script>
+  <script>
+    let cachedGuilds = [];
+    let currentGuildId = null;
+    let currentUser = null;
+
+    function initials(name) {
+      return (name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+    }
+
+    function getRouteGuildId() {
+      const m = window.location.pathname.match(/^\/server\/([^/]+)$/);
+      return m ? decodeURIComponent(m[1]) : null;
+    }
+
+    function getLoginHref() {
+      const next = (window.location.pathname && window.location.pathname.startsWith('/server/'))
+        ? window.location.pathname
+        : '/';
+      return `/auth/login?next=${encodeURIComponent(next)}`;
+    }
+
+    function renderAuthHeader() {
+      const controls = document.getElementById('authControls');
+      controls.innerHTML = '';
+
+      if (currentUser) {
+        const userSpan = document.createElement('span');
+        userSpan.className = 'auth-user';
+        userSpan.textContent = currentUser.display_name || currentUser.username;
+
+        const logoutBtn = document.createElement('button');
+        logoutBtn.type = 'button';
+        logoutBtn.className = 'auth-btn';
+        logoutBtn.textContent = 'Logout';
+        logoutBtn.addEventListener('click', async () => {
+          try {
+            await fetch('/auth/logout', { method: 'POST' });
+          } catch (_) {}
+          currentUser = null;
+          cachedGuilds = [];
+          currentGuildId = null;
+          history.replaceState({}, '', '/');
+          document.getElementById('botStatus').textContent = 'Not logged in';
+          renderAuthHeader();
+          renderLoginPage();
+        });
+
+        controls.appendChild(userSpan);
+        controls.appendChild(logoutBtn);
+      } else {
+        const loginA = document.createElement('a');
+        loginA.className = 'auth-btn';
+        loginA.href = getLoginHref();
+        loginA.textContent = 'Login with Discord';
+        controls.appendChild(loginA);
+      }
+    }
+
+    function renderLoginPage(errorMessage) {
+      currentGuildId = null;
+      document.getElementById('serversPage').style.display = 'none';
+      document.getElementById('settingsPage').style.display = 'none';
+      document.getElementById('loginPage').style.display = 'block';
+      document.getElementById('loginLink').href = getLoginHref();
+
+      const errEl = document.getElementById('loginError');
+      if (errorMessage) {
+        errEl.textContent = errorMessage;
+        errEl.style.display = 'block';
+      } else {
+        errEl.textContent = '';
+        errEl.style.display = 'none';
+      }
+    }
+
+    function renderServersPage() {
+      if (!currentUser) {
+        renderLoginPage();
+        return;
+      }
+
+      currentGuildId = null;
+      document.getElementById('loginPage').style.display = 'none';
+      document.getElementById('settingsPage').style.display = 'none';
+      document.getElementById('serversPage').style.display = 'block';
+
+      const list = document.getElementById('serverList');
+      if (cachedGuilds.length === 0) {
+        list.innerHTML = '<div class="muted">No servers found where both you (with Administrator access) and Brimstone are members.</div>';
+        return;
+      }
+
+      list.innerHTML = '';
+      cachedGuilds.forEach(g => {
+        const card = document.createElement('div');
+        card.className = 'server-card';
+
+        const left = document.createElement('div');
+        left.className = 'server-left';
+
+        const icon = document.createElement('div');
+        icon.className = 'server-icon';
+        if (g.icon) {
+          const img = document.createElement('img');
+          img.src = `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=64`;
+          img.alt = g.name;
+          icon.appendChild(img);
+        } else {
+          icon.textContent = initials(g.name);
+        }
+
+        const info = document.createElement('div');
+        const name = document.createElement('div');
+        name.className = 'server-name';
+        name.textContent = g.name;
+        const id = document.createElement('div');
+        id.className = 'server-id';
+        id.textContent = g.id;
+        info.appendChild(name);
+        info.appendChild(id);
+
+        left.appendChild(icon);
+        left.appendChild(info);
+
+        const arrow = document.createElement('div');
+        arrow.className = 'server-arrow';
+        arrow.textContent = '→';
+
+        card.appendChild(left);
+        card.appendChild(arrow);
+        card.onclick = () => navigateToServer(g.id);
+        list.appendChild(card);
+      });
+    }
+
+    async function renderSettingsPage(guildId) {
+      if (!currentUser) {
+        renderLoginPage();
+        return;
+      }
+
+      currentGuildId = guildId;
+      document.getElementById('loginPage').style.display = 'none';
+      document.getElementById('serversPage').style.display = 'none';
+      document.getElementById('settingsPage').style.display = 'block';
+
+      const accessErr = document.getElementById('accessError');
+      const dropdown = document.getElementById('reactionRolesDropdown');
+      accessErr.style.display = 'none';
+      accessErr.textContent = '';
+      dropdown.style.display = 'block';
+
+      const guild = cachedGuilds.find(g => g.id === guildId);
+      document.getElementById('settingsTitle').textContent = guild
+        ? `${guild.name} — Settings`
+        : `Server ${guildId} — Settings`;
+
+      const listEl = document.getElementById('reactionMessagesList');
+      listEl.innerHTML = '<div class="muted">Loading...</div>';
+
+      const res = await fetch(`/api/guilds/${encodeURIComponent(guildId)}/settings`);
+      if (res.status === 401) {
+        currentUser = null;
+        cachedGuilds = [];
+        renderAuthHeader();
+        renderLoginPage('Please log in with Discord to continue.');
+        return;
+      }
+      if (res.status === 403 || !res.ok) {
+        let msgErr = 'You do not have Administrator access to this server.';
+        try {
+          const errJson = await res.json();
+          if (errJson && errJson.error) {
+            msgErr = errJson.error;
+          }
+        } catch (_) {}
+        dropdown.style.display = 'none';
+        accessErr.textContent = msgErr;
+        accessErr.style.display = 'block';
+        return;
+      }
+
+      const cfg = await res.json();
+      const msgs = cfg.reaction_messages || [];
+      const roles = cfg.roles || {};
+      const channels = cfg.channels || {};
+
+      if (msgs.length === 0) {
+        listEl.innerHTML = '<div class="muted">no reaction messages set up yet</div>';
+        return;
+      }
+
+      listEl.innerHTML = '';
+      msgs.forEach(msg => {
+        const row = document.createElement('div');
+        row.className = 'rr-item';
+        if (typeof msg === 'string') {
+          row.textContent = msg;
+        } else {
+          const textDiv = document.createElement('div');
+          textDiv.className = 'rr-message-text';
+          const text = (msg.content && msg.content.trim().length > 0) ? msg.content : msg.id;
+          appendRenderedDiscordContent(textDiv, text, msg.mentions || {}, roles, channels);
+          row.appendChild(textDiv);
+
+          const reactions = msg.reactions || [];
+          const rxDetails = document.createElement('details');
+          rxDetails.className = 'rx-dropdown';
+
+          const rxSummary = document.createElement('summary');
+          rxSummary.textContent = 'Reactions';
+          rxDetails.appendChild(rxSummary);
+
+          const rxList = document.createElement('div');
+          rxList.className = 'rx-list';
+          if (reactions.length === 0) {
+            const none = document.createElement('div');
+            none.className = 'rx-empty';
+            none.textContent = 'No reactions yet';
+            rxList.appendChild(none);
+          } else {
+            reactions.forEach(rx => {
+              const rxRow = document.createElement('div');
+              rxRow.className = 'rx-row';
+
+              // Left: Emoji
+              const colEmoji = document.createElement('div');
+              colEmoji.className = 'rx-col-emoji';
+              if (rx.id) {
+                const img = document.createElement('img');
+                img.src = `https://cdn.discordapp.com/emojis/${rx.id}.${rx.animated ? 'gif' : 'webp'}?size=32`;
+                img.alt = `:${rx.name}:`;
+                img.title = `:${rx.name}:`;
+                colEmoji.appendChild(img);
+              } else {
+                colEmoji.textContent = rx.name;
+              }
+
+              // Middle: Emoji name and ID
+              const colMeta = document.createElement('div');
+              colMeta.className = 'rx-col-meta';
+              const nameEl = document.createElement('div');
+              nameEl.className = 'rx-emoji-name';
+              const idEl = document.createElement('div');
+              idEl.className = 'rx-emoji-id';
+              if (rx.id) {
+                nameEl.textContent = `:${rx.name}:`;
+                idEl.textContent = rx.id;
+              } else if (typeof window.getUnicodeEmojiInfo === 'function') {
+                const info = window.getUnicodeEmojiInfo(rx.name);
+                nameEl.textContent = info.name;
+                idEl.textContent = info.id;
+              } else {
+                const cps = Array.from(rx.name || '').map(ch =>
+                  'U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')
+                ).join('-');
+                nameEl.textContent = rx.name;
+                idEl.textContent = `Unicode-${cps}`;
+              }
+              colMeta.appendChild(nameEl);
+              colMeta.appendChild(idEl);
+
+              // Right: Searchable role tie box + grey clear X button
+              const colRole = document.createElement('div');
+              colRole.className = 'rx-col-role';
+
+              const clearBtn = document.createElement('button');
+              clearBtn.type = 'button';
+              clearBtn.className = 'rx-role-clear';
+              clearBtn.title = 'Clear tied role';
+              clearBtn.textContent = '×';
+
+              const inputWrap = document.createElement('div');
+              inputWrap.className = 'rx-role-input-wrap';
+
+              const roleInput = document.createElement('input');
+              roleInput.type = 'text';
+              roleInput.className = 'rx-role-input';
+              roleInput.placeholder = 'none';
+              roleInput.autocomplete = 'off';
+
+              const roleMenu = document.createElement('div');
+              roleMenu.className = 'rx-role-menu';
+
+              let tiedRoleId = (rx.role_id && roles[rx.role_id]) ? rx.role_id : '';
+              const emojiKey = rx.emoji_key || (rx.id ? rx.id : (
+                typeof window.getUnicodeEmojiInfo === 'function'
+                  ? window.getUnicodeEmojiInfo(rx.name).id
+                  : ''
+              ));
+
+              const assignableRoles = Object.entries(roles)
+                .filter(([rid, r]) => rid !== guildId && r.name !== '@everyone')
+                .map(([rid, r]) => ({ id: rid, name: r.name, color: r.color || '' }))
+                .sort((a, b) => a.name.localeCompare(b.name));
+
+              function syncRoleInputDisplay() {
+                if (tiedRoleId && roles[tiedRoleId]) {
+                  roleInput.value = roles[tiedRoleId].name;
+                  roleInput.style.color = roles[tiedRoleId].color || '#ffffff';
+                  clearBtn.classList.add('visible');
+                } else {
+                  roleInput.value = '';
+                  roleInput.style.color = '#ffffff';
+                  clearBtn.classList.remove('visible');
+                }
+              }
+
+              async function saveRoleTie(newRoleId) {
+                const resTie = await fetch(`/api/guilds/${encodeURIComponent(guildId)}/reaction-role`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    message_id: msg.id,
+                    emoji_key: emojiKey,
+                    role_id: newRoleId
+                  })
+                });
+                if (resTie.status === 401) {
+                  currentUser = null;
+                  cachedGuilds = [];
+                  renderAuthHeader();
+                  renderLoginPage('Please log in with Discord to continue.');
+                  return;
+                }
+                if (resTie.ok) {
+                  tiedRoleId = newRoleId;
+                }
+                syncRoleInputDisplay();
+              }
+
+              function renderRoleMenu(query) {
+                const q = (query || '').trim().toLowerCase();
+                const filtered = q
+                  ? assignableRoles.filter(r => r.name.toLowerCase().includes(q))
+                  : assignableRoles;
+
+                roleMenu.innerHTML = '';
+                if (filtered.length === 0) {
+                  const empty = document.createElement('div');
+                  empty.className = 'rx-role-empty';
+                  empty.textContent = 'No matching roles';
+                  roleMenu.appendChild(empty);
+                } else {
+                  filtered.forEach(r => {
+                    const opt = document.createElement('div');
+                    opt.className = 'rx-role-option';
+                    opt.textContent = r.name;
+                    if (r.color) {
+                      opt.style.color = r.color;
+                    }
+                    opt.addEventListener('mousedown', (e) => {
+                      e.preventDefault();
+                      roleMenu.classList.remove('open');
+                      roleInput.blur();
+                      saveRoleTie(r.id);
+                    });
+                    roleMenu.appendChild(opt);
+                  });
+                }
+                roleMenu.classList.add('open');
+              }
+
+              roleInput.addEventListener('focus', () => {
+                roleInput.style.color = '#ffffff';
+                if (tiedRoleId) {
+                  roleInput.select();
+                }
+                renderRoleMenu('');
+              });
+
+              roleInput.addEventListener('input', () => {
+                renderRoleMenu(roleInput.value);
+              });
+
+              roleInput.addEventListener('blur', () => {
+                roleMenu.classList.remove('open');
+                syncRoleInputDisplay();
+              });
+
+              clearBtn.addEventListener('click', () => {
+                roleMenu.classList.remove('open');
+                saveRoleTie('');
+              });
+
+              syncRoleInputDisplay();
+
+              inputWrap.appendChild(roleInput);
+              inputWrap.appendChild(roleMenu);
+              colRole.appendChild(clearBtn);
+              colRole.appendChild(inputWrap);
+
+              // Far right: Reaction count + hover tooltip
+              const countWrap = document.createElement('div');
+              countWrap.className = 'rx-count-wrap';
+
+              const colCount = document.createElement('div');
+              colCount.className = 'rx-col-count';
+              colCount.textContent = String(rx.count || 0);
+
+              const tooltip = document.createElement('div');
+              tooltip.className = 'rx-users-tooltip';
+              const users = rx.users || [];
+              if (users.length === 0) {
+                const emptyUser = document.createElement('div');
+                emptyUser.className = 'rx-user-empty';
+                emptyUser.textContent = 'No users found';
+                tooltip.appendChild(emptyUser);
+              } else {
+                users.forEach(uname => {
+                  const uEl = document.createElement('div');
+                  uEl.className = 'rx-user-entry';
+                  uEl.textContent = uname;
+                  tooltip.appendChild(uEl);
+                });
+              }
+
+              countWrap.appendChild(colCount);
+              countWrap.appendChild(tooltip);
+
+              rxRow.appendChild(colEmoji);
+              rxRow.appendChild(colMeta);
+              rxRow.appendChild(colRole);
+              rxRow.appendChild(countWrap);
+              rxList.appendChild(rxRow);
+            });
+          }
+
+          rxDetails.appendChild(rxList);
+          row.appendChild(rxDetails);
+        }
+        listEl.appendChild(row);
+      });
+    }
+
+    function appendRenderedDiscordContent(container, text, mentions, roles, channels) {
+      // Matches custom emojis (<:name:id> / <a:name:id>), role (<@&id>), user (<@id>/<@!id>), channel (<#id>)
+      const tokenRe = /<(a?):([a-zA-Z0-9_]+):(\d+)>|<@&(\d+)>|<@!?(\d+)>|<#(\d+)>/g;
+      let lastIndex = 0;
+      let match;
+
+      while ((match = tokenRe.exec(text)) !== null) {
+        if (match.index > lastIndex) {
+          container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+        }
+
+        if (match[3]) {
+          // Custom emoji
+          const animated = match[1] === 'a';
+          const emojiName = match[2];
+          const emojiId = match[3];
+          const img = document.createElement('img');
+          img.className = 'discord-emoji';
+          img.src = `https://cdn.discordapp.com/emojis/${emojiId}.${animated ? 'gif' : 'webp'}?size=32`;
+          img.alt = `:${emojiName}:`;
+          img.title = `:${emojiName}:`;
+          container.appendChild(img);
+        } else if (match[4]) {
+          // Role mention
+          const roleId = match[4];
+          const role = roles[roleId];
+          const span = document.createElement('span');
+          span.className = 'discord-pill';
+          span.textContent = role && role.name ? `@${role.name}` : `@${roleId}`;
+          if (role && role.color) {
+            span.style.color = role.color;
+          }
+          container.appendChild(span);
+        } else if (match[5]) {
+          // User mention
+          const userId = match[5];
+          const userName = mentions[userId];
+          const span = document.createElement('span');
+          span.className = 'discord-pill';
+          span.textContent = userName ? `@${userName}` : `@${userId}`;
+          container.appendChild(span);
+        } else if (match[6]) {
+          // Channel mention
+          const chId = match[6];
+          const chName = channels[chId];
+          const span = document.createElement('span');
+          span.className = 'discord-pill';
+          span.textContent = chName ? `#${chName}` : `#${chId}`;
+          container.appendChild(span);
+        }
+
+        lastIndex = tokenRe.lastIndex;
+      }
+
+      if (lastIndex < text.length) {
+        container.appendChild(document.createTextNode(text.slice(lastIndex)));
+      }
+    }
+
+    function navigateToServer(guildId) {
+      history.pushState({ guildId }, '', `/server/${encodeURIComponent(guildId)}`);
+      renderSettingsPage(guildId);
+    }
+
+    function navigateToHome() {
+      history.pushState({}, '', '/');
+      renderServersPage();
+    }
+
+    document.getElementById('backBtn').addEventListener('click', navigateToHome);
+
+    window.addEventListener('popstate', () => {
+      if (!currentUser) {
+        renderLoginPage();
+        return;
+      }
+      const gid = getRouteGuildId();
+      if (gid) {
+        renderSettingsPage(gid);
+      } else {
+        renderServersPage();
+      }
+    });
+
+    async function init() {
+      const botStatus = document.getElementById('botStatus');
+      const params = new URLSearchParams(window.location.search);
+      const authError = params.get('auth_error') || '';
+      if (authError) {
+        const cleanPath = window.location.pathname || '/';
+        history.replaceState({}, '', cleanPath);
+      }
+
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+
+        if (!data.authenticated) {
+          currentUser = null;
+          cachedGuilds = [];
+          botStatus.textContent = 'Not logged in';
+          renderAuthHeader();
+          renderLoginPage(authError);
+          return;
+        }
+
+        currentUser = data.user || null;
+        renderAuthHeader();
+
+        if (!data.ok) {
+          botStatus.textContent = data.error || 'Error connecting to Discord.';
+          document.getElementById('loginPage').style.display = 'none';
+          document.getElementById('settingsPage').style.display = 'none';
+          document.getElementById('serversPage').style.display = 'block';
+          document.getElementById('serverList').innerHTML =
+            `<div class="muted">${data.error || 'Failed to load servers.'}</div>`;
+          return;
+        }
+
+        botStatus.textContent = `Connected as ${data.bot.username} (${data.bot.id})`;
+        cachedGuilds = data.guilds || [];
+
+        const gid = getRouteGuildId();
+        if (gid) {
+          await renderSettingsPage(gid);
+        } else {
+          renderServersPage();
+        }
+      } catch (err) {
+        botStatus.textContent = 'Offline';
+        renderAuthHeader();
+        renderLoginPage(authError || 'Failed to reach Brimstone server.');
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

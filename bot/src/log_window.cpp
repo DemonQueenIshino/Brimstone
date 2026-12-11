@@ -164,15 +164,16 @@ void LogWindow::append_log(const std::string& line, bool is_error) {
     }
 }
 
-void LogWindow::set_web_port(uint16_t port) {
+void LogWindow::set_web_port(uint16_t local_port, uint16_t remote_port) {
     HWND target = nullptr;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        web_port_ = port;
+        web_port_ = local_port;
+        remote_web_port_ = remote_port;
         target = hwnd_;
     }
     if (target) {
-        PostMessageW(target, WM_APP_UPDATE_PORT, static_cast<WPARAM>(port), 0);
+        PostMessageW(target, WM_APP_UPDATE_PORT, static_cast<WPARAM>(local_port), static_cast<LPARAM>(remote_port));
     }
 }
 
@@ -221,17 +222,19 @@ LRESULT LogWindow::handle_message(UINT msg, WPARAM wParam, LPARAM lParam) {
             layout_controls(rc.right - rc.left, rc.bottom - rc.top);
 
             uint16_t port = 0;
+            uint16_t remote_port = 0;
             bool has_pending = false;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 port = web_port_;
+                remote_port = remote_web_port_;
                 if (!pending_logs_.empty() && !flush_posted_) {
                     flush_posted_ = true;
                     has_pending = true;
                 }
             }
             if (port != 0) {
-                PostMessageW(hwnd_, WM_APP_UPDATE_PORT, static_cast<WPARAM>(port), 0);
+                PostMessageW(hwnd_, WM_APP_UPDATE_PORT, static_cast<WPARAM>(port), static_cast<LPARAM>(remote_port));
             }
             if (has_pending) {
                 PostMessageW(hwnd_, WM_APP_FLUSH_LOGS, 0, 0);
@@ -307,8 +310,12 @@ LRESULT LogWindow::handle_message(UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_APP_UPDATE_PORT: {
             const uint16_t port = static_cast<uint16_t>(wParam);
+            const uint16_t remote_port = static_cast<uint16_t>(lParam);
             if (port > 0) {
-                std::wstring text = L"Brimstone Active \x2014 Dashboard: http://localhost:" + std::to_wstring(port);
+                std::wstring text = (remote_port > 0)
+                    ? (L"Brimstone Active \x2014 Local: http://localhost:" + std::to_wstring(port) +
+                       L" | Remote: port " + std::to_wstring(remote_port))
+                    : (L"Brimstone Active \x2014 Dashboard: http://localhost:" + std::to_wstring(port));
                 SetWindowTextW(lbl_status_, text.c_str());
                 EnableWindow(btn_open_web_, TRUE);
             }

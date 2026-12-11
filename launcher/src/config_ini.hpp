@@ -1,13 +1,17 @@
 #pragma once
 
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace brimstone {
 
 struct BotConfig {
     std::string bot_token;
     std::string application_id;
+    std::string client_secret;
     std::string bot_executable; // Optional: external bot binary to launch when connected
+    std::vector<std::pair<std::string, std::string>> web_entries; // Preserved [Web] INI keys
 
     bool has_token() const noexcept {
         return !bot_token.empty();
@@ -16,7 +20,9 @@ struct BotConfig {
     bool operator==(const BotConfig& other) const noexcept {
         return bot_token == other.bot_token &&
                application_id == other.application_id &&
-               bot_executable == other.bot_executable;
+               client_secret == other.client_secret &&
+               bot_executable == other.bot_executable &&
+               web_entries == other.web_entries;
     }
 
     bool operator!=(const BotConfig& other) const noexcept {

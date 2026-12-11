@@ -86,6 +86,8 @@ WebConfig load_web_config(const std::string& ini_path) {
                     cfg.bot_token = val;
                 } else if (key == "applicationid" || key == "clientid") {
                     cfg.application_id = val;
+                } else if (key == "clientsecret" || key == "oauthclientsecret") {
+                    cfg.oauth_client_secret = val;
                 }
             } else if (section == "web") {
                 if (key == "port" && !val.empty()) {
@@ -95,6 +97,30 @@ WebConfig load_web_config(const std::string& ini_path) {
                             cfg.port = static_cast<uint16_t>(p);
                         }
                     } catch (...) {}
+                } else if (key == "remoteenabled" && !val.empty()) {
+                    std::string lv = to_lower(val);
+                    if (lv == "0" || lv == "false" || lv == "no" || lv == "off") {
+                        cfg.remote_enabled = false;
+                    } else if (lv == "1" || lv == "true" || lv == "yes" || lv == "on") {
+                        cfg.remote_enabled = true;
+                    }
+                } else if (key == "remoteport" && !val.empty()) {
+                    try {
+                        int p = std::stoi(val);
+                        if (p == 0) {
+                            cfg.remote_enabled = false;
+                        } else if (p > 0 && p <= 65535) {
+                            cfg.remote_port = static_cast<uint16_t>(p);
+                        }
+                    } catch (...) {}
+                } else if (key == "remotebind" && !val.empty()) {
+                    cfg.remote_bind = val;
+                } else if (key == "publicurl" || key == "remoteurl" || key == "domain") {
+                    cfg.remote_public_url = val;
+                } else if (key == "redirecturi") {
+                    cfg.remote_redirect_uri = val;
+                } else if (key == "clientsecret") {
+                    cfg.oauth_client_secret = val;
                 }
             }
         }
@@ -108,6 +134,9 @@ WebConfig load_web_config(const std::string& ini_path) {
     } else if (auto v2 = get_env_utf8(L"DISCORD_APP_ID"); !v2.empty()) {
         cfg.application_id = v2;
     }
+    if (auto v = get_env_utf8(L"DISCORD_CLIENT_SECRET"); !v.empty()) {
+        cfg.oauth_client_secret = v;
+    }
     if (auto v = get_env_utf8(L"BRIMSTONE_WEB_PORT"); !v.empty()) {
         try {
             int p = std::stoi(v);
@@ -115,6 +144,26 @@ WebConfig load_web_config(const std::string& ini_path) {
                 cfg.port = static_cast<uint16_t>(p);
             }
         } catch (...) {}
+    }
+    if (auto v = get_env_utf8(L"BRIMSTONE_REMOTE_PORT"); !v.empty()) {
+        try {
+            int p = std::stoi(v);
+            if (p == 0) {
+                cfg.remote_enabled = false;
+            } else if (p > 0 && p <= 65535) {
+                cfg.remote_port = static_cast<uint16_t>(p);
+                cfg.remote_enabled = true;
+            }
+        } catch (...) {}
+    }
+    if (auto v = get_env_utf8(L"BRIMSTONE_REMOTE_BIND"); !v.empty()) {
+        cfg.remote_bind = v;
+    }
+    if (auto v = get_env_utf8(L"BRIMSTONE_PUBLIC_URL"); !v.empty()) {
+        cfg.remote_public_url = v;
+    }
+    if (auto v = get_env_utf8(L"BRIMSTONE_REDIRECT_URI"); !v.empty()) {
+        cfg.remote_redirect_uri = v;
     }
 
     return cfg;

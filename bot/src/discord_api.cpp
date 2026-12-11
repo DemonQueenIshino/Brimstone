@@ -1,4 +1,5 @@
 #include "discord_api.hpp"
+#include "http_utils.hpp"
 #include "json_utils.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -648,6 +649,143 @@ bool remove_member_role(
     const std::string& user_id,
     const std::string& role_id) {
     return modify_member_role(L"DELETE", bot_token, guild_id, user_id, role_id);
+}
+
+OAuthTokenResult exchange_oauth_code(
+    const std::string& client_id,
+    const std::string& client_secret,
+    const std::string& code,
+    const std::string& redirect_uri,
+    const std::string& code_verifier) {
+    OAuthTokenResult out;
+    if (client_id.empty() || code.empty() || redirect_uri.empty() || code_verifier.empty()) {
+        out.error_message = "Missing OAuth2 authorization parameters.";
+        return out;
+    }
+
+    std::string form_body =
+        "client_id=" + http::url_encode(client_id) +
+        "&grant_type=authorization_code" +
+        "&code=" + http::url_encode(code) +
+        "&redirect_uri=" + http::url_encode(redirect_uri) +
+        "&code_verifier=" + http::url_encode(code_verifier);
+    if (!client_secret.empty()) {
+        form_body += "&client_secret=" + http::url_encode(client_secret);
+    }
+
+    const std::vector<std::wstring> headers = {
+        L"Content-Type: application/x-www-form-urlencoded"
+    };
+
+    HttpResponse resp = discord_request(L"POST", L"/api/v10/oauth2/token", headers, form_body);
+    if (!resp.error.empty()) {
+        out.error_message = resp.error;
+        std::cerr << "Discord OAuth2 token exchange request error: " << resp.error << "\n";
+        return out;
+    }
+    if (resp.status != 200) {
+        std::string desc = json::get_string(resp.body, "error_description").value_or("");
+        std::string err = json::get_string(resp.body, "error").value_or("");
+        out.error_message = !desc.empty() ? desc
+            : (!err.empty() ? ("Discord OAuth2 error: " + err)
+                            : ("Discord OAuth2 token exchange failed (HTTP " + std::to_string(resp.status) + ")."));
+        std::cerr << "Discord OAuth2 token exchange failed (HTTP " << resp.status << "): "
+                  << (resp.body.empty() ? out.error_message : resp.body) << "\n";
+        std::cerr << "  Hint: Make sure '" << redirect_uri
+                  << "' is added under OAuth2 -> Redirects in the Discord Developer Portal.\n";
+        return out;
+    }
+
+    out.access_token = json::get_string(resp.body, "access_token").value_or("");
+    if (out.access_token.empty()) {
+        out.error_message = "Discord OAuth2 token response was missing access_token.";
+        return out;
+    }
+    int64_t exp = json::get_int(resp.body, "expires_in").value_or(604800);
+    if (exp <= 0) {
+        exp = 604800;
+    }
+    out.expires_in = static_cast<int>(exp);
+    out.ok = true;
+    return out;
+}
+
+OAuthUserProfileResult fetch_oauth_user(const std::string& bearer_token) {
+    OAuthUserProfileResult out;
+    if (bearer_token.empty()) {
+        out.unauthorized = true;
+        out.error_message = "Missing user access token.";
+        return out;
+    }
+
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bearer " + utf8_to_wide(bearer_token)
+    };
+    HttpResponse resp = discord_request(L"GET", L"/api/v10/users/@me", headers, "");
+    if (!resp.error.empty()) {
+        out.error_message = resp.error;
+        return out;
+    }
+    if (resp.status == 401) {
+        out.unauthorized = true;
+        out.error_message = "Discord session expired or was revoked.";
+        return out;
+    }
+    if (resp.status != 200) {
+        out.error_message = "Discord /users/@me returned HTTP " + std::to_string(resp.status) + ".";
+        return out;
+    }
+
+    out.user.id = json::get_string(resp.body, "id").value_or("");
+    out.user.username = json::get_string(resp.body, "username").value_or("");
+    std::string gname = json::get_string(resp.body, "global_name").value_or("");
+    out.user.display_name = !gname.empty() ? gname : out.user.username;
+    out.user.avatar = json::get_string(resp.body, "avatar").value_or("");
+    if (out.user.id.empty()) {
+        out.error_message = "Discord /users/@me response did not include a user ID.";
+        return out;
+    }
+    out.ok = true;
+    return out;
+}
+
+OAuthUserGuildsResult fetch_oauth_user_admin_guilds(const std::string& bearer_token) {
+    OAuthUserGuildsResult out;
+    if (bearer_token.empty()) {
+        out.unauthorized = true;
+        out.error_message = "Missing user access token.";
+        return out;
+    }
+
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bearer " + utf8_to_wide(bearer_token)
+    };
+    HttpResponse resp = discord_request(L"GET", L"/api/v10/users/@me/guilds", headers, "");
+    if (!resp.error.empty()) {
+        out.error_message = resp.error;
+        return out;
+    }
+    if (resp.status == 401) {
+        out.unauthorized = true;
+        out.error_message = "Discord session expired or was revoked.";
+        return out;
+    }
+    if (resp.status != 200) {
+        out.error_message = "Discord /users/@me/guilds returned HTTP " + std::to_string(resp.status) + ".";
+        return out;
+    }
+
+    for (const auto& obj : json::split_object_array(resp.body)) {
+        const std::string id = json::get_string(obj, "id").value_or("");
+        const bool owner = json::get_bool(obj, "owner").value_or(false);
+        const std::string perm_str = json::get_string(obj, "permissions").value_or("");
+        const int64_t perm_int = json::get_int(obj, "permissions").value_or(0);
+        if (!id.empty() && http::has_discord_admin_permission(owner, perm_str, perm_int)) {
+            out.admin_guild_ids.push_back(id);
+        }
+    }
+    out.ok = true;
+    return out;
 }
 
 } // namespace brimstone::bot

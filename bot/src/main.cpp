@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -83,7 +84,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
         brimstone::bot::SettingsStore settings(cfg.settings_dir);
         brimstone::bot::DiscordGateway gateway;
-        brimstone::bot::HttpServer server(cfg, settings);
+        brimstone::bot::HttpServer server(cfg, settings, brimstone::bot::HttpServerMode::Local);
 
         if (!server.start_listening()) {
             std::string err = server.last_error();
@@ -93,7 +94,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             return 1;
         }
 
-        log_window.set_web_port(server.bound_port());
+        std::unique_ptr<brimstone::bot::HttpServer> remote_server;
+        std::thread remote_http_thread;
+        uint16_t remote_port = 0;
+        if (cfg.remote_enabled) {
+            remote_server = std::make_unique<brimstone::bot::HttpServer>(
+                cfg, settings, brimstone::bot::HttpServerMode::Remote, server.bound_port());
+            if (remote_server->start_listening()) {
+                remote_port = remote_server->bound_port();
+                remote_http_thread = std::thread(&brimstone::bot::HttpServer::run, remote_server.get());
+            } else {
+                std::cerr << "Warning: could not start Remote Web UI ("
+                          << remote_server->last_error() << ")\n";
+                remote_server.reset();
+            }
+        }
+
+        log_window.set_web_port(server.bound_port(), remote_port);
         log_window.set_on_sync_commands([&gateway]() {
             gateway.sync_commands_now();
         });
@@ -139,9 +156,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         }
 
         server.stop();
+        if (remote_server) {
+            remote_server->stop();
+        }
         gateway.stop();
         if (http_thread.joinable()) {
             http_thread.join();
+        }
+        if (remote_http_thread.joinable()) {
+            remote_http_thread.join();
         }
     }
 

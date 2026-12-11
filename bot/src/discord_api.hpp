@@ -139,4 +139,46 @@ bool remove_member_role(
     const std::string& user_id,
     const std::string& role_id);
 
+struct DiscordUserInfo {
+    std::string id;
+    std::string username;
+    std::string display_name;
+    std::string avatar;
+};
+
+struct OAuthTokenResult {
+    bool ok = false;
+    std::string error_message;
+    std::string access_token;
+    int expires_in = 0;
+};
+
+struct OAuthUserProfileResult {
+    bool ok = false;
+    bool unauthorized = false;
+    std::string error_message;
+    DiscordUserInfo user;
+};
+
+struct OAuthUserGuildsResult {
+    bool ok = false;
+    bool unauthorized = false;
+    std::string error_message;
+    std::vector<std::string> admin_guild_ids;
+};
+
+// Exchanges an authorization code (with PKCE code_verifier) via POST /api/v10/oauth2/token.
+OAuthTokenResult exchange_oauth_code(
+    const std::string& client_id,
+    const std::string& client_secret,
+    const std::string& code,
+    const std::string& redirect_uri,
+    const std::string& code_verifier);
+
+// Fetches the logged-in user's Discord profile via GET /api/v10/users/@me.
+OAuthUserProfileResult fetch_oauth_user(const std::string& bearer_token);
+
+// Fetches guilds where the logged-in user is Owner or has ADMINISTRATOR (0x8) permission.
+OAuthUserGuildsResult fetch_oauth_user_admin_guilds(const std::string& bearer_token);
+
 } // namespace brimstone::bot
