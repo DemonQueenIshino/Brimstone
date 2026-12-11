@@ -70,10 +70,8 @@ void SettingsStore::load_locked() {
         std::string val = trim_s(t.substr(eq + 1));
 
         GuildSettings& gs = map_[current_guild];
-        if (key == "TestSetting1") {
-            gs.test_setting_1 = (val == "1" || val == "true");
-        } else if (key == "TestSetting2") {
-            gs.test_setting_2 = (val == "1" || val == "true");
+        if (key == "ReactionRolesEnabled") {
+            gs.reaction_roles_enabled = (val == "1" || val == "true");
         }
     }
 }
@@ -86,8 +84,7 @@ bool SettingsStore::flush_locked() {
     out << "; Brimstone Per-Guild Settings\n\n";
     for (const auto& [guild_id, gs] : map_) {
         out << "[" << guild_id << "]\n"
-            << "TestSetting1=" << (gs.test_setting_1 ? "1" : "0") << "\n"
-            << "TestSetting2=" << (gs.test_setting_2 ? "1" : "0") << "\n\n";
+            << "ReactionRolesEnabled=" << (gs.reaction_roles_enabled ? "1" : "0") << "\n\n";
     }
     return out.good();
 }

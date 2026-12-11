@@ -306,17 +306,13 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
             std::ostringstream out;
             out << "{"
                 << "\"guild_id\":\"" << json::escape(guild_id) << "\","
-                << "\"test_setting_1\":" << (gs.test_setting_1 ? "true" : "false") << ","
-                << "\"test_setting_2\":" << (gs.test_setting_2 ? "true" : "false")
+                << "\"reaction_roles_enabled\":" << (gs.reaction_roles_enabled ? "true" : "false")
                 << "}";
             send_response(sock, 200, "OK", "application/json", out.str());
         } else if (method == "POST") {
             GuildSettings gs = settings_.get(guild_id);
-            if (auto t1 = json::get_bool(body, "test_setting_1")) {
-                gs.test_setting_1 = *t1;
-            }
-            if (auto t2 = json::get_bool(body, "test_setting_2")) {
-                gs.test_setting_2 = *t2;
+            if (auto rr = json::get_bool(body, "reaction_roles_enabled")) {
+                gs.reaction_roles_enabled = *rr;
             }
 
             if (settings_.save(guild_id, gs)) {

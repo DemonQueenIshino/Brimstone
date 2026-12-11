@@ -189,12 +189,8 @@
       <div class="settings-box">
         <form id="settingsForm">
           <label class="check-row">
-            <input type="checkbox" id="testSetting1" />
-            <span>Test Setting 1</span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="testSetting2" />
-            <span>Test Setting 2</span>
+            <input type="checkbox" id="reactionRolesEnabled" />
+            <span>Enable Reaction Roles</span>
           </label>
           <button type="submit" class="save-btn">Save</button>
           <div id="saveStatus" class="status-msg"></div>
@@ -283,8 +279,7 @@
 
       const res = await fetch(`/api/guilds/${encodeURIComponent(guildId)}/settings`);
       const cfg = await res.json();
-      document.getElementById('testSetting1').checked = !!cfg.test_setting_1;
-      document.getElementById('testSetting2').checked = !!cfg.test_setting_2;
+      document.getElementById('reactionRolesEnabled').checked = !!cfg.reaction_roles_enabled;
     }
 
     function navigateToServer(guildId) {
@@ -319,8 +314,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          test_setting_1: document.getElementById('testSetting1').checked,
-          test_setting_2: document.getElementById('testSetting2').checked
+          reaction_roles_enabled: document.getElementById('reactionRolesEnabled').checked
         })
       });
 

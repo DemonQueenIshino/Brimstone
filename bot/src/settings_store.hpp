@@ -7,8 +7,7 @@
 namespace brimstone::bot {
 
 struct GuildSettings {
-    bool test_setting_1 = false;
-    bool test_setting_2 = false;
+    bool reaction_roles_enabled = false;
 };
 
 class SettingsStore {
