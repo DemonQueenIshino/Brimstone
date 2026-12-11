@@ -279,6 +279,10 @@
       text-align: right;
       white-space: nowrap;
     }
+    .rx-count-wrap {
+      position: relative;
+      display: inline-block;
+    }
     .rx-col-count {
       min-width: 34px;
       padding: 2px 8px;
@@ -290,12 +294,17 @@
       color: #ffffff;
       text-align: center;
       white-space: nowrap;
+      cursor: default;
+    }
+    .rx-count-wrap:hover .rx-col-count {
+      background: #2b2b2b;
+      border-color: #cfcfcf;
     }
     .rx-users-tooltip {
       display: none;
       position: absolute;
-      right: 12px;
-      top: calc(100% + 2px);
+      right: 0;
+      top: 100%;
       z-index: 20;
       min-width: 170px;
       max-width: 260px;
@@ -306,7 +315,7 @@
       border-radius: 0;
       padding: 6px 0;
     }
-    .rx-row:hover .rx-users-tooltip {
+    .rx-count-wrap:hover .rx-users-tooltip {
       display: block;
     }
     .rx-user-entry {
@@ -531,12 +540,14 @@
                 colRole.textContent = 'none';
               }
 
-              // Far right: Reaction count
+              // Far right: Reaction count + hover tooltip
+              const countWrap = document.createElement('div');
+              countWrap.className = 'rx-count-wrap';
+
               const colCount = document.createElement('div');
               colCount.className = 'rx-col-count';
               colCount.textContent = String(rx.count || 0);
 
-              // Hover tooltip: vertical list of users who reacted
               const tooltip = document.createElement('div');
               tooltip.className = 'rx-users-tooltip';
               const users = rx.users || [];
@@ -554,11 +565,13 @@
                 });
               }
 
+              countWrap.appendChild(colCount);
+              countWrap.appendChild(tooltip);
+
               rxRow.appendChild(colEmoji);
               rxRow.appendChild(colMeta);
               rxRow.appendChild(colRole);
-              rxRow.appendChild(colCount);
-              rxRow.appendChild(tooltip);
+              rxRow.appendChild(countWrap);
               rxList.appendChild(rxRow);
             });
           }
