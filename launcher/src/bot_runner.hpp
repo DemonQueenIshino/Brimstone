@@ -4,6 +4,7 @@
 #include "discord_client.hpp"
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <thread>
@@ -12,7 +13,7 @@ namespace brimstone {
 
 class BotRunner {
 public:
-    using StatusCallback = std::function<void(const std::string& status_text, bool is_error)>;
+    using StatusCallback = std::function<void(const std::string& status_text, bool is_error, bool user_closed_window)>;
 
     BotRunner() = default;
     ~BotRunner();
@@ -20,9 +21,9 @@ public:
     BotRunner(const BotRunner&) = delete;
     BotRunner& operator=(const BotRunner&) = delete;
 
-    // Starts either the configured external bot executable or the built-in
-    // Discord Gateway client.
-    void start(const BotConfig& config, StatusCallback on_status);
+    // Starts either the configured external bot executable (showing its live log window)
+    // or the built-in Discord Gateway client fallback.
+    void start(const BotConfig& config, const std::string& resolved_app_id, StatusCallback on_status);
 
     // Stops the running bot (gateway or child process).
     void stop();
@@ -35,7 +36,10 @@ private:
     DiscordGatewayClient gateway_;
     std::atomic<bool> proc_running_{false};
     std::atomic<bool> stop_requested_{false};
-    void* child_process_ = nullptr; // HANDLE
+    std::atomic<uint64_t> launch_seq_{0};
+    void* job_handle_ = nullptr;       // HANDLE (Job Object with KILL_ON_JOB_CLOSE)
+    void* child_stop_event_ = nullptr; // HANDLE (Named event for graceful child exit)
+    void* child_process_ = nullptr;    // HANDLE
     std::thread proc_monitor_;
 };
 

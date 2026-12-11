@@ -6,12 +6,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(WIN32)
-    add_executable(BrimstoneBot
+    add_executable(BrimstoneBot WIN32
         src/main.cpp
         src/bot_config.cpp
         src/discord_api.cpp
         src/discord_gateway.cpp
         src/http_server.cpp
+        src/log_window.cpp
         src/settings_store.cpp
     )
 
@@ -27,6 +28,8 @@ if(WIN32)
         winhttp
         shell32
         user32
+        gdi32
+        comctl32
     )
 
     if(MSVC)
@@ -35,6 +38,7 @@ if(WIN32)
         target_compile_options(BrimstoneBot PRIVATE /W4 /utf-8)
     else()
         target_link_options(BrimstoneBot PRIVATE
+            -municode
             -static
             -static-libgcc
             -static-libstdc++

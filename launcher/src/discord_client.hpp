@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -13,6 +14,8 @@ struct TokenValidationResult {
     std::string bot_id;
     std::string bot_username;
     std::string bot_discriminator;
+    std::string application_id;
+    std::string application_name;
     std::string error_message;
 
     std::string display_tag() const {
@@ -26,9 +29,12 @@ struct TokenValidationResult {
     }
 };
 
-// Validates a Discord bot token against GET https://discord.com/api/v10/users/@me
-// using WinHTTP. Blocks until complete.
-TokenValidationResult validate_discord_token(const std::string& token);
+// Validates a Discord bot token against GET /api/v10/users/@me and resolves/verifies
+// the Application ID against GET /api/v10/oauth2/applications/@me.
+// If `expected_application_id` is non-empty, verifies it is a valid Snowflake matching the token's app.
+TokenValidationResult validate_discord_token(
+    const std::string& token,
+    const std::string& expected_application_id = {});
 
 // Built-in Discord Gateway v10 WebSocket client using WinHTTP.
 // Keeps the bot online and handles heartbeats until stop() is called.
@@ -58,6 +64,7 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> stop_requested_{false};
     void* stop_event_ = nullptr; // HANDLE
+    std::mutex ws_mutex_;
     void* active_ws_ = nullptr;  // HINTERNET (closed on stop to unblock receive)
     std::thread worker_;
 };

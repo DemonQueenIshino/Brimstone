@@ -1,8 +1,12 @@
 #include "bot_config.hpp"
 
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
 #include <fstream>
 
 namespace brimstone::bot {
@@ -21,6 +25,15 @@ std::string trim(const std::string& s) {
     return s.substr(start, end - start);
 }
 
+std::string unquote(std::string val) {
+    if (val.size() >= 2 &&
+        ((val.front() == '"' && val.back() == '"') ||
+         (val.front() == '\'' && val.back() == '\''))) {
+        return val.substr(1, val.size() - 2);
+    }
+    return val;
+}
+
 std::string to_lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
@@ -28,9 +41,19 @@ std::string to_lower(std::string s) {
     return s;
 }
 
-std::string get_env(const char* name) {
-    const char* val = std::getenv(name);
-    return val ? std::string(val) : std::string{};
+std::string get_env_utf8(const wchar_t* name) {
+    wchar_t buf[512]{};
+    DWORD len = GetEnvironmentVariableW(name, buf, 512);
+    if (len == 0 || len >= 512) {
+        return {};
+    }
+    int utf8_len = WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(len), nullptr, 0, nullptr, nullptr);
+    if (utf8_len <= 0) {
+        return {};
+    }
+    std::string out(static_cast<size_t>(utf8_len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(len), out.data(), utf8_len, nullptr, nullptr);
+    return out;
 }
 
 } // namespace
@@ -56,11 +79,13 @@ WebConfig load_web_config(const std::string& ini_path) {
                 continue;
             }
             std::string key = to_lower(trim(t.substr(0, eq)));
-            std::string val = trim(t.substr(eq + 1));
+            std::string val = unquote(trim(t.substr(eq + 1)));
 
             if (section == "discord") {
                 if (key == "bottoken" || key == "token") {
                     cfg.bot_token = val;
+                } else if (key == "applicationid" || key == "clientid") {
+                    cfg.application_id = val;
                 }
             } else if (section == "web") {
                 if (key == "port" && !val.empty()) {
@@ -75,10 +100,15 @@ WebConfig load_web_config(const std::string& ini_path) {
         }
     }
 
-    if (auto v = get_env("DISCORD_TOKEN"); !v.empty()) {
+    if (auto v = get_env_utf8(L"DISCORD_TOKEN"); !v.empty()) {
         cfg.bot_token = v;
     }
-    if (auto v = get_env("BRIMSTONE_WEB_PORT"); !v.empty()) {
+    if (auto v = get_env_utf8(L"BRIMSTONE_APP_ID"); !v.empty()) {
+        cfg.application_id = v;
+    } else if (auto v2 = get_env_utf8(L"DISCORD_APP_ID"); !v2.empty()) {
+        cfg.application_id = v2;
+    }
+    if (auto v = get_env_utf8(L"BRIMSTONE_WEB_PORT"); !v.empty()) {
         try {
             int p = std::stoi(v);
             if (p > 0 && p <= 65535) {

@@ -8,11 +8,15 @@
 #include <winhttp.h>
 
 #include <iostream>
+#include <utility>
 #include <vector>
 
 namespace brimstone::bot {
 
 namespace {
+
+constexpr wchar_t kDiscordUserAgent[] =
+    L"DiscordBot (https://github.com/DemonQueenIshino/Brimstone, 1.0)";
 
 std::wstring utf8_to_wide(const std::string& s) {
     if (s.empty()) {
@@ -69,7 +73,7 @@ HttpResponse discord_request(
     HttpResponse resp;
 
     ScopedHInternet session(WinHttpOpen(
-        L"BrimstoneBot/1.0",
+        kDiscordUserAgent,
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
@@ -100,13 +104,15 @@ HttpResponse discord_request(
         return resp;
     }
 
-    // Add each header individually so WINHTTP_ADDREQ_FLAG_REPLACE does not drop subsequent headers.
     for (const auto& hdr : headers) {
-        WinHttpAddRequestHeaders(
-            request,
-            hdr.c_str(),
-            static_cast<DWORD>(hdr.size()),
-            WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+        if (!WinHttpAddRequestHeaders(
+                request,
+                hdr.c_str(),
+                static_cast<DWORD>(hdr.size()),
+                WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)) {
+            resp.error = "WinHttpAddRequestHeaders failed (" + std::to_string(GetLastError()) + ")";
+            return resp;
+        }
     }
 
     LPVOID body_ptr = body_utf8.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(body_utf8.data());
@@ -195,24 +201,56 @@ BotStatusData fetch_bot_status(const std::string& bot_token) {
     return out;
 }
 
-void register_context_menu_commands(const std::string& bot_token) {
-    BotStatusData status = fetch_bot_status(bot_token);
-    if (!status.ok) {
-        std::cerr << "Could not register context menu commands: " << status.error_message << "\n";
-        return;
+std::string resolve_application_id(
+    const std::string& bot_token,
+    const std::string& preferred_app_id,
+    const std::string& fallback_bot_id) {
+    std::string configured = preferred_app_id;
+    if (configured.empty()) {
+        configured = get_env_str(L"BRIMSTONE_APP_ID");
+    }
+    if (configured.empty()) {
+        configured = get_env_str(L"DISCORD_APP_ID");
     }
 
-    std::string app_id = get_env_str(L"BRIMSTONE_APP_ID");
-    if (app_id.empty()) {
-        app_id = get_env_str(L"DISCORD_APP_ID");
-    }
-    if (app_id.empty()) {
-        app_id = status.bot.id;
-    }
-    if (app_id.empty()) {
-        return;
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token)
+    };
+    HttpResponse app_resp = discord_request(L"GET", L"/api/v10/oauth2/applications/@me", headers, "");
+    std::string oauth_app_id;
+    if (app_resp.error.empty() && app_resp.status == 200) {
+        oauth_app_id = json::get_string(app_resp.body, "id").value_or("");
+    } else if (!app_resp.error.empty()) {
+        std::cerr << "[WARN] Could not query /oauth2/applications/@me: " << app_resp.error << "\n";
+    } else {
+        std::cerr << "[WARN] /oauth2/applications/@me returned HTTP " << app_resp.status << ".\n";
     }
 
+    if (!oauth_app_id.empty()) {
+        if (!configured.empty() && configured != oauth_app_id) {
+            std::cerr << "[WARN] Configured Application ID (" << configured
+                      << ") does not match token's Application ID (" << oauth_app_id
+                      << "); using " << oauth_app_id << ".\n";
+        }
+        return oauth_app_id;
+    }
+
+    if (!configured.empty()) {
+        return configured;
+    }
+    return fallback_bot_id;
+}
+
+bool register_guild_context_menu_command(
+    const std::string& bot_token,
+    const std::string& app_id,
+    const std::string& guild_id,
+    const std::string& guild_name) {
+    if (bot_token.empty() || app_id.empty() || guild_id.empty()) {
+        return false;
+    }
+
+    const std::string label = guild_name.empty() ? guild_id : (guild_name + " [" + guild_id + "]");
     const std::vector<std::wstring> headers = {
         L"Authorization: Bot " + utf8_to_wide(bot_token),
         L"Content-Type: application/json"
@@ -220,18 +258,68 @@ void register_context_menu_commands(const std::string& bot_token) {
 
     // Type 3 = MESSAGE context menu command (right-click message -> Apps -> Set Reaction Message)
     const std::string payload = R"({"name":"Set Reaction Message","type":3})";
+    const std::string path_utf8 =
+        "/api/v10/applications/" + app_id + "/guilds/" + guild_id + "/commands";
+    const std::wstring path_wide = utf8_to_wide(path_utf8);
+
+    HttpResponse resp = discord_request(L"POST", path_wide.c_str(), headers, payload);
+    if (!resp.error.empty()) {
+        std::cerr << "Failed to register 'Set Reaction Message' in " << label
+                  << ": " << resp.error << "\n";
+        return false;
+    }
+
+    if (resp.status == 200 || resp.status == 201) {
+        const std::string cmd_id = json::get_string(resp.body, "id").value_or("unknown");
+        std::cout << "[OK] Registered 'Set Reaction Message' context command in " << label
+                  << " (command ID: " << cmd_id << ").\n";
+        return true;
+    }
+
+    std::cerr << "Failed to register 'Set Reaction Message' in " << label
+              << " (HTTP " << resp.status << "): " << resp.body << "\n";
+    if (resp.status == 403) {
+        std::cerr << "  -> Hint: Re-invite the bot to this server with BOTH 'bot' and "
+                  << "'applications.commands' OAuth2 scopes, then click 'Sync Commands'.\n";
+    }
+    return false;
+}
+
+CommandSyncResult register_context_menu_commands(
+    const std::string& bot_token,
+    const std::string& preferred_app_id) {
+    CommandSyncResult result;
+
+    BotStatusData status = fetch_bot_status(bot_token);
+    if (!status.ok) {
+        std::cerr << "Could not register context menu commands: " << status.error_message << "\n";
+        return result;
+    }
+
+    result.application_id = resolve_application_id(bot_token, preferred_app_id, status.bot.id);
+    if (result.application_id.empty()) {
+        std::cerr << "Could not determine Discord Application ID for command registration.\n";
+        return result;
+    }
+
+    std::cout << "Syncing 'Set Reaction Message' command (Bot: " << status.bot.username
+              << ", App ID: " << result.application_id << ") across "
+              << status.guilds.size() << " server(s)...\n";
+
+    if (status.guilds.empty()) {
+        std::cout << "[WARN] Bot is not in any servers yet. Invite it with 'bot' and 'applications.commands' scopes.\n";
+        return result;
+    }
 
     for (const auto& g : status.guilds) {
-        const std::string path_utf8 =
-            "/api/v10/applications/" + app_id + "/guilds/" + g.id + "/commands";
-        HttpResponse resp = discord_request(L"POST", utf8_to_wide(path_utf8).c_str(), headers, payload);
-        if (resp.status == 200 || resp.status == 201) {
-            std::cout << "Registered 'Set Reaction Message' context command in guild " << g.id << ".\n";
-        } else {
-            std::cerr << "Failed to register context command in guild " << g.id
-                      << " (HTTP " << resp.status << "): " << resp.body << "\n";
+        if (register_guild_context_menu_command(bot_token, result.application_id, g.id, g.name)) {
+            result.registered_guild_ids.push_back(g.id);
         }
     }
+
+    std::cout << "Command sync finished: " << result.registered_guild_ids.size()
+              << "/" << status.guilds.size() << " server(s) registered.\n";
+    return result;
 }
 
 bool send_interaction_reply(
@@ -245,6 +333,7 @@ bool send_interaction_reply(
 
     const std::string path_utf8 =
         "/api/v10/interactions/" + interaction_id + "/" + interaction_token + "/callback";
+    const std::wstring path_wide = utf8_to_wide(path_utf8);
     const std::string payload =
         "{\"type\":4,\"data\":{\"content\":\"" + json::escape(content) +
         (ephemeral ? "\",\"flags\":64}}" : "\"}}");
@@ -255,11 +344,19 @@ bool send_interaction_reply(
 
     HttpResponse resp = discord_request(
         L"POST",
-        utf8_to_wide(path_utf8).c_str(),
+        path_wide.c_str(),
         headers,
         payload);
 
-    return resp.error.empty() && (resp.status == 200 || resp.status == 204);
+    if (!resp.error.empty()) {
+        std::cerr << "Failed to send interaction reply: " << resp.error << "\n";
+        return false;
+    }
+    if (resp.status != 200 && resp.status != 204) {
+        std::cerr << "Interaction callback returned HTTP " << resp.status << ": " << resp.body << "\n";
+        return false;
+    }
+    return true;
 }
 
 } // namespace brimstone::bot

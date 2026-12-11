@@ -20,6 +20,7 @@ struct ValidationOutcome {
 struct BotStatusUpdate {
     std::string text;
     bool is_error = false;
+    bool user_closed_window = false;
 };
 
 std::wstring utf8_to_wide_aw(const std::string& s) {
@@ -260,25 +261,31 @@ LRESULT ActivatorWindow::handle_message(UINT msg, WPARAM wParam, LPARAM lParam) 
                 mode_ = ScreenMode::Running;
                 update_layout_visibility();
 
+                const std::string display_app_id = !last_identity_.application_id.empty()
+                    ? last_identity_.application_id
+                    : last_identity_.bot_id;
                 const std::string bot_line = "Bot: " + last_identity_.display_tag() +
-                    (last_identity_.bot_id.empty() ? "" : ("  (ID: " + last_identity_.bot_id + ")"));
+                    (display_app_id.empty() ? "" : ("  (App ID: " + display_app_id + ")"));
                 set_window_text_utf8(lbl_bot_info_, bot_line);
-                set_window_text_utf8(lbl_ini_info_, "Credentials: stored in brimstone.ini");
+                set_window_text_utf8(lbl_ini_info_, "Credentials: validated & stored in brimstone.ini");
                 set_window_text_utf8(btn_stop_start_, "Stop");
-                set_status_text("Status: Connecting to Discord Gateway...", false, false);
+                set_status_text("Status: Starting BrimstoneBot live log window...", false, false);
 
-                bot_runner_.start(saved_config_, [hwnd = hwnd_](const std::string& text, bool is_err) {
-                    auto* upd = new BotStatusUpdate{text, is_err};
-                    if (!PostMessageW(hwnd, WM_APP_BOT_STATUS, 0, reinterpret_cast<LPARAM>(upd))) {
-                        delete upd;
-                    }
-                });
+                bot_runner_.start(
+                    saved_config_,
+                    last_identity_.application_id,
+                    [hwnd = hwnd_](const std::string& text, bool is_err, bool closed_by_user) {
+                        auto* upd = new BotStatusUpdate{text, is_err, closed_by_user};
+                        if (!PostMessageW(hwnd, WM_APP_BOT_STATUS, 0, reinterpret_cast<LPARAM>(upd))) {
+                            delete upd;
+                        }
+                    });
             } else {
-                // Invalid token: switch/stay on Login screen and do NOT touch brimstone.ini.
+                // Invalid token or mismatched Application ID: switch/stay on Login screen and do NOT touch brimstone.ini.
                 mode_ = ScreenMode::Login;
                 update_layout_visibility();
                 if (outcome->from_startup) {
-                    set_status_text("Saved token failed: " + outcome->result.error_message, true);
+                    set_status_text("Saved credentials failed: " + outcome->result.error_message, true);
                 } else {
                     set_status_text(outcome->result.error_message, true);
                 }
@@ -289,6 +296,11 @@ LRESULT ActivatorWindow::handle_message(UINT msg, WPARAM wParam, LPARAM lParam) 
 
         case WM_APP_BOT_STATUS: {
             std::unique_ptr<BotStatusUpdate> upd(reinterpret_cast<BotStatusUpdate*>(lParam));
+            if (upd->user_closed_window) {
+                // Closing the bot's live log window terminates all Brimstone processes cleanly.
+                DestroyWindow(hwnd_);
+                return 0;
+            }
             if (mode_ == ScreenMode::Running) {
                 set_status_text("Status: " + upd->text, upd->is_error, !upd->is_error);
                 if (upd->is_error && !bot_runner_.is_running()) {
@@ -421,14 +433,14 @@ void ActivatorWindow::begin_validation(const BotConfig& candidate, bool from_sta
     EnableWindow(chk_show_token_, FALSE);
 
     set_status_text(
-        from_startup ? "Validating saved token in brimstone.ini..." : "Validating token with Discord API...",
+        from_startup ? "Validating saved credentials in brimstone.ini..." : "Validating credentials with Discord API...",
         false, false);
 
     validation_thread_ = std::thread([hwnd = hwnd_, candidate, from_startup]() {
         auto* outcome = new ValidationOutcome();
         outcome->candidate = candidate;
         outcome->from_startup = from_startup;
-        outcome->result = validate_discord_token(candidate.bot_token);
+        outcome->result = validate_discord_token(candidate.bot_token, candidate.application_id);
         if (!PostMessageW(hwnd, WM_APP_VALIDATION_DONE, 0, reinterpret_cast<LPARAM>(outcome))) {
             delete outcome;
         }
@@ -456,13 +468,16 @@ void ActivatorWindow::on_stop_start_clicked() {
         set_status_text("Status: Stopped", false, false);
     } else {
         set_window_text_utf8(btn_stop_start_, "Stop");
-        set_status_text("Status: Connecting to Discord Gateway...", false, false);
-        bot_runner_.start(saved_config_, [hwnd = hwnd_](const std::string& text, bool is_err) {
-            auto* upd = new BotStatusUpdate{text, is_err};
-            if (!PostMessageW(hwnd, WM_APP_BOT_STATUS, 0, reinterpret_cast<LPARAM>(upd))) {
-                delete upd;
-            }
-        });
+        set_status_text("Status: Starting BrimstoneBot live log window...", false, false);
+        bot_runner_.start(
+            saved_config_,
+            last_identity_.application_id,
+            [hwnd = hwnd_](const std::string& text, bool is_err, bool closed_by_user) {
+                auto* upd = new BotStatusUpdate{text, is_err, closed_by_user};
+                if (!PostMessageW(hwnd, WM_APP_BOT_STATUS, 0, reinterpret_cast<LPARAM>(upd))) {
+                    delete upd;
+                }
+            });
     }
 }
 

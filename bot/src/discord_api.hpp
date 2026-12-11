@@ -24,12 +24,33 @@ struct BotStatusData {
     std::vector<DiscordGuild> guilds;
 };
 
+struct CommandSyncResult {
+    std::string application_id;
+    std::vector<std::string> registered_guild_ids;
+};
+
 // Fetches the bot's own profile and all servers it is a member of via Discord REST API.
 BotStatusData fetch_bot_status(const std::string& bot_token);
 
+// Resolves the authoritative Application ID via GET /api/v10/oauth2/applications/@me,
+// cross-checking any user-configured Application ID.
+std::string resolve_application_id(
+    const std::string& bot_token,
+    const std::string& preferred_app_id = {},
+    const std::string& fallback_bot_id = {});
+
+// Registers the "Set Reaction Message" Message Context Menu command (type 3) in a single guild.
+bool register_guild_context_menu_command(
+    const std::string& bot_token,
+    const std::string& app_id,
+    const std::string& guild_id,
+    const std::string& guild_name = {});
+
 // Registers the "Set Reaction Message" Message Context Menu command (type 3)
 // on every guild the bot is currently in so it appears immediately under Apps.
-void register_context_menu_commands(const std::string& bot_token);
+CommandSyncResult register_context_menu_commands(
+    const std::string& bot_token,
+    const std::string& preferred_app_id = {});
 
 // Replies to a Discord interaction callback (ephemeral message confirmation).
 bool send_interaction_reply(
