@@ -564,4 +564,90 @@ std::vector<ChannelInfo> fetch_guild_channels(
     return channels;
 }
 
+MemberRolesResult fetch_member_roles(
+    const std::string& bot_token,
+    const std::string& guild_id,
+    const std::string& user_id) {
+    MemberRolesResult out;
+    if (bot_token.empty() || guild_id.empty() || user_id.empty()) {
+        return out;
+    }
+
+    const std::string path_utf8 = "/api/v10/guilds/" + guild_id + "/members/" + user_id;
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token)
+    };
+
+    HttpResponse resp = discord_request(L"GET", utf8_to_wide(path_utf8).c_str(), headers, "");
+    if (!resp.error.empty() || resp.status != 200) {
+        std::cerr << "Could not fetch member " << user_id << " in server " << guild_id
+                  << " (HTTP " << resp.status << ")" << (resp.error.empty() ? "" : (": " + resp.error)) << "\n";
+        return out;
+    }
+
+    out.ok = true;
+    out.roles = json::get_string_array(resp.body, "roles").value_or(std::vector<std::string>{});
+    if (auto user_obj = json::get_object(resp.body, "user")) {
+        out.is_bot = json::get_bool(*user_obj, "bot").value_or(false);
+    }
+    return out;
+}
+
+namespace {
+
+bool modify_member_role(
+    const wchar_t* method,
+    const std::string& bot_token,
+    const std::string& guild_id,
+    const std::string& user_id,
+    const std::string& role_id) {
+    if (bot_token.empty() || guild_id.empty() || user_id.empty() || role_id.empty()) {
+        return false;
+    }
+
+    const bool is_put = (std::wstring(method) == L"PUT");
+    const std::string path_utf8 =
+        "/api/v10/guilds/" + guild_id + "/members/" + user_id + "/roles/" + role_id;
+    std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token),
+        L"X-Audit-Log-Reason: Brimstone%20reaction%20role"
+    };
+    if (is_put) {
+        headers.push_back(L"Content-Length: 0");
+    }
+
+    HttpResponse resp = discord_request(method, utf8_to_wide(path_utf8).c_str(), headers, "");
+    if (resp.error.empty() && (resp.status == 204 || resp.status == 200)) {
+        return true;
+    }
+
+    std::cerr << "Failed to " << (is_put ? "grant" : "remove")
+              << " role " << role_id << " for user " << user_id << " in server " << guild_id
+              << " (HTTP " << resp.status << ")" << (resp.error.empty() ? "" : (": " + resp.error))
+              << (resp.body.empty() ? "" : (" " + resp.body)) << "\n";
+    if (resp.status == 403) {
+        std::cerr << "  Hint: the bot needs the 'Manage Roles' permission, and its highest role must be "
+                     "above the role it is assigning.\n";
+    }
+    return false;
+}
+
+} // namespace
+
+bool add_member_role(
+    const std::string& bot_token,
+    const std::string& guild_id,
+    const std::string& user_id,
+    const std::string& role_id) {
+    return modify_member_role(L"PUT", bot_token, guild_id, user_id, role_id);
+}
+
+bool remove_member_role(
+    const std::string& bot_token,
+    const std::string& guild_id,
+    const std::string& user_id,
+    const std::string& role_id) {
+    return modify_member_role(L"DELETE", bot_token, guild_id, user_id, role_id);
+}
+
 } // namespace brimstone::bot

@@ -207,6 +207,34 @@ bool SettingsStore::set_reaction_role_tie(
     return false;
 }
 
+std::string SettingsStore::find_reaction_role_tie(
+    const std::string& guild_id,
+    const std::string& message_id,
+    const std::string& emoji_key,
+    const std::string& channel_id) {
+    if (guild_id.empty() || message_id.empty() || emoji_key.empty()) {
+        return {};
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = map_.find(guild_id);
+    if (it == map_.end()) {
+        return {};
+    }
+    for (auto& m : it->second.reaction_messages) {
+        if (m.id == message_id) {
+            if (!channel_id.empty() && m.channel_id.empty()) {
+                m.channel_id = channel_id;
+            }
+            auto tit = m.role_ties.find(emoji_key);
+            if (tit != m.role_ties.end()) {
+                return tit->second;
+            }
+            return {};
+        }
+    }
+    return {};
+}
+
 void SettingsStore::load_all_locked() {
     std::error_code ec;
     const auto dir_path = std::filesystem::u8path(settings_dir_);

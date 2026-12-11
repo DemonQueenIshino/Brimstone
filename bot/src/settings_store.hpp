@@ -47,6 +47,14 @@ public:
         const std::string& emoji_key,
         const std::string& role_id);
 
+    // Looks up the role ID tied to (guild_id, message_id, emoji_key), or empty string if none.
+    // If the message is tracked and has no cached channel_id yet, stores channel_id in memory.
+    std::string find_reaction_role_tie(
+        const std::string& guild_id,
+        const std::string& message_id,
+        const std::string& emoji_key,
+        const std::string& channel_id = "");
+
 private:
     void load_all_locked();
     void load_guild_file_locked(const std::string& guild_id, const std::string& file_path);

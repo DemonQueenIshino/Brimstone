@@ -319,4 +319,36 @@ inline std::vector<std::string> split_object_array(const std::string& json) {
     return objects;
 }
 
+// Extracts a top-level array of strings matching `key` (non-string elements are skipped).
+inline std::optional<std::vector<std::string>> get_string_array(const std::string& json, const std::string& key) {
+    auto val_pos = detail::find_top_level_key(json, key);
+    if (!val_pos || *val_pos >= json.size() || json[*val_pos] != '[') {
+        return std::nullopt;
+    }
+    std::vector<std::string> out;
+    size_t pos = *val_pos + 1;
+    while (pos < json.size()) {
+        detail::skip_ws(json, pos);
+        if (pos >= json.size() || json[pos] == ']') {
+            break;
+        }
+        if (json[pos] == '"') {
+            auto s = detail::parse_string_token(json, pos);
+            if (!s) {
+                return std::nullopt;
+            }
+            out.push_back(std::move(*s));
+        } else if (!detail::skip_value(json, pos)) {
+            return std::nullopt;
+        }
+        detail::skip_ws(json, pos);
+        if (pos < json.size() && json[pos] == ',') {
+            ++pos;
+        } else {
+            break;
+        }
+    }
+    return out;
+}
+
 } // namespace brimstone::bot::json

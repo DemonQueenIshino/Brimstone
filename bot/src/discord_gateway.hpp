@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -15,7 +16,7 @@ class SettingsStore;
 
 // Connects to Discord Gateway v10 (wss://gateway.discord.gg/?v=10&encoding=json),
 // automatically reconnects on transient drops, registers context menu commands,
-// and handles INTERACTION_CREATE events.
+// and handles INTERACTION_CREATE, MESSAGE_REACTION_ADD, and MESSAGE_REACTION_REMOVE events.
 class DiscordGateway {
 public:
     DiscordGateway() = default;
@@ -31,9 +32,20 @@ public:
     void sync_commands_now();
 
 private:
+    struct ReactionEvent {
+        bool added = false;
+        std::string guild_id;
+        std::string message_id;
+        std::string user_id;
+        std::string emoji_key;
+        std::string role_id;
+    };
+
     void run_loop(std::string token);
     void sync_loop();
+    void reaction_loop();
     void enqueue_guild_registration(const std::string& guild_id, const std::string& guild_name);
+    void enqueue_reaction_event(ReactionEvent evt);
 
     SettingsStore* settings_ = nullptr;
     std::string token_;
@@ -46,6 +58,11 @@ private:
     std::string resolved_app_id_;
     std::unordered_set<std::string> registered_guilds_;
     std::thread sync_worker_;
+
+    std::mutex reaction_mutex_;
+    std::condition_variable reaction_cv_;
+    std::deque<ReactionEvent> pending_reactions_;
+    std::thread reaction_worker_;
 
     std::atomic<bool> stop_requested_{false};
     void* stop_event_ = nullptr; // HANDLE

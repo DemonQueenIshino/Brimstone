@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <iostream>
 #include <mutex>
 #include <utility>
@@ -57,10 +58,15 @@ void DiscordGateway::start(const std::string& token, const std::string& applicat
         pending_guilds_.clear();
         full_sync_pending_ = true; // Run full sync immediately on startup
     }
+    {
+        std::lock_guard<std::mutex> lock(reaction_mutex_);
+        pending_reactions_.clear();
+    }
 
     stop_requested_.store(false);
     stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     sync_worker_ = std::thread(&DiscordGateway::sync_loop, this);
+    reaction_worker_ = std::thread(&DiscordGateway::reaction_loop, this);
     worker_ = std::thread(&DiscordGateway::run_loop, this, token);
 }
 
@@ -70,6 +76,7 @@ void DiscordGateway::stop() {
         SetEvent(static_cast<HANDLE>(stop_event_));
     }
     sync_cv_.notify_all();
+    reaction_cv_.notify_all();
     {
         std::lock_guard<std::mutex> lock(ws_mutex_);
         if (active_ws_) {
@@ -81,6 +88,9 @@ void DiscordGateway::stop() {
     }
     if (sync_worker_.joinable()) {
         sync_worker_.join();
+    }
+    if (reaction_worker_.joinable()) {
+        reaction_worker_.join();
     }
     if (stop_event_) {
         CloseHandle(static_cast<HANDLE>(stop_event_));
@@ -187,6 +197,74 @@ void DiscordGateway::sync_loop() {
     }
 }
 
+void DiscordGateway::enqueue_reaction_event(ReactionEvent evt) {
+    if (stop_requested_.load()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(reaction_mutex_);
+        pending_reactions_.push_back(std::move(evt));
+    }
+    reaction_cv_.notify_one();
+}
+
+void DiscordGateway::reaction_loop() {
+    while (!stop_requested_.load()) {
+        ReactionEvent evt;
+        {
+            std::unique_lock<std::mutex> lock(reaction_mutex_);
+            reaction_cv_.wait(lock, [this]() {
+                return stop_requested_.load() || !pending_reactions_.empty();
+            });
+            if (stop_requested_.load()) {
+                break;
+            }
+            evt = std::move(pending_reactions_.front());
+            pending_reactions_.pop_front();
+        }
+
+        MemberRolesResult member = fetch_member_roles(token_, evt.guild_id, evt.user_id);
+        if (!member.ok || member.is_bot) {
+            continue;
+        }
+
+        const bool has_role =
+            std::find(member.roles.begin(), member.roles.end(), evt.role_id) != member.roles.end();
+
+        if (evt.added) {
+            if (has_role) {
+                std::cout << "Reaction add ignored: user " << evt.user_id
+                          << " already has role " << evt.role_id
+                          << " (message " << evt.message_id
+                          << ", emoji " << evt.emoji_key << ").\n";
+                continue;
+            }
+            if (add_member_role(token_, evt.guild_id, evt.user_id, evt.role_id)) {
+                std::cout << "Granted role " << evt.role_id
+                          << " to user " << evt.user_id
+                          << " in server " << evt.guild_id
+                          << " (message " << evt.message_id
+                          << ", emoji " << evt.emoji_key << ").\n";
+            }
+        } else {
+            if (!has_role) {
+                std::cout << "Reaction remove ignored: user " << evt.user_id
+                          << " does not have role " << evt.role_id
+                          << " (message " << evt.message_id
+                          << ", emoji " << evt.emoji_key << ").\n";
+                continue;
+            }
+            if (remove_member_role(token_, evt.guild_id, evt.user_id, evt.role_id)) {
+                std::cout << "Removed role " << evt.role_id
+                          << " from user " << evt.user_id
+                          << " in server " << evt.guild_id
+                          << " (message " << evt.message_id
+                          << ", emoji " << evt.emoji_key << ").\n";
+            }
+        }
+    }
+}
+
 void DiscordGateway::run_loop(std::string token) {
     while (!stop_requested_.load()) {
         std::cout << "Connecting to Discord Gateway (wss://gateway.discord.gg/?v=10&encoding=json)...\n";
@@ -288,6 +366,7 @@ void DiscordGateway::run_loop(std::string token) {
 
                                 std::vector<char> rx_buf(65536);
                                 std::string frame_acc;
+                                std::string bot_user_id;
 
                                 while (!stop_requested_.load()) {
                                     DWORD bytes_read = 0;
@@ -348,10 +427,12 @@ void DiscordGateway::run_loop(std::string token) {
                                                 heartbeat_ms.store(*hb);
                                             }
                                         }
-                                        // Intents: GUILDS (1) — delivers READY, GUILD_CREATE, and INTERACTION_CREATE
+                                        // Intents: GUILDS (1) | GUILD_MESSAGE_REACTIONS (1024) = 1025
+                                        // Delivers READY, GUILD_CREATE, INTERACTION_CREATE,
+                                        // MESSAGE_REACTION_ADD, and MESSAGE_REACTION_REMOVE.
                                         const std::string identify =
                                             "{\"op\":2,\"d\":{\"token\":\"" + json::escape(token) +
-                                            "\",\"intents\":1,\"properties\":{\"os\":\"windows\",\"browser\":\"brimstone\",\"device\":\"brimstone\"}}}";
+                                            "\",\"intents\":1025,\"properties\":{\"os\":\"windows\",\"browser\":\"brimstone\",\"device\":\"brimstone\"}}}";
                                         send_ws_text(identify);
                                     } else if (*op == 0) {
                                         const auto event_name = json::get_string(msg, "t");
@@ -365,6 +446,9 @@ void DiscordGateway::run_loop(std::string token) {
                                                 if (auto app_obj = json::get_object(*d_obj, "application")) {
                                                     ready_app_id = json::get_string(*app_obj, "id").value_or("");
                                                 }
+                                                if (auto user_obj = json::get_object(*d_obj, "user")) {
+                                                    bot_user_id = json::get_string(*user_obj, "id").value_or("");
+                                                }
                                             }
                                             if (!ready_app_id.empty()) {
                                                 std::lock_guard<std::mutex> lock(sync_mutex_);
@@ -372,7 +456,7 @@ void DiscordGateway::run_loop(std::string token) {
                                                     resolved_app_id_ = ready_app_id;
                                                 }
                                             }
-                                            std::cout << "Discord Gateway READY (bot is online and listening for interactions).\n";
+                                            std::cout << "Discord Gateway READY (bot is online and listening for interactions and reactions).\n";
                                         } else if (*event_name == "GUILD_CREATE") {
                                             if (auto d_obj = json::get_object(msg, "d")) {
                                                 const std::string gid = json::get_string(*d_obj, "id").value_or("");
@@ -447,6 +531,56 @@ void DiscordGateway::run_loop(std::string token) {
                                                     std::cerr << "Received 'Remove Reaction Message' outside a guild or without target_id.\n";
                                                 }
                                             }
+                                        } else if ((*event_name == "MESSAGE_REACTION_ADD" ||
+                                                    *event_name == "MESSAGE_REACTION_REMOVE") &&
+                                                   settings_ != nullptr) {
+                                            auto data_obj = json::get_object(msg, "d");
+                                            if (!data_obj) {
+                                                continue;
+                                            }
+                                            const std::string guild_id = json::get_string(*data_obj, "guild_id").value_or("");
+                                            const std::string message_id = json::get_string(*data_obj, "message_id").value_or("");
+                                            const std::string channel_id = json::get_string(*data_obj, "channel_id").value_or("");
+                                            const std::string user_id = json::get_string(*data_obj, "user_id").value_or("");
+                                            if (guild_id.empty() || message_id.empty() || user_id.empty()) {
+                                                continue;
+                                            }
+                                            if (!bot_user_id.empty() && user_id == bot_user_id) {
+                                                continue;
+                                            }
+                                            if (auto member_obj = json::get_object(*data_obj, "member")) {
+                                                if (auto user_obj = json::get_object(*member_obj, "user")) {
+                                                    if (json::get_bool(*user_obj, "bot").value_or(false)) {
+                                                        continue;
+                                                    }
+                                                }
+                                            }
+
+                                            auto emoji_obj = json::get_object(*data_obj, "emoji");
+                                            if (!emoji_obj) {
+                                                continue;
+                                            }
+                                            const std::string emoji_id = json::get_string(*emoji_obj, "id").value_or("");
+                                            const std::string emoji_name = json::get_string(*emoji_obj, "name").value_or("");
+                                            if (emoji_id.empty() && emoji_name.empty()) {
+                                                continue;
+                                            }
+
+                                            const std::string emoji_key = make_emoji_key(emoji_id, emoji_name);
+                                            const std::string role_id = settings_->find_reaction_role_tie(
+                                                guild_id, message_id, emoji_key, channel_id);
+                                            if (role_id.empty()) {
+                                                continue;
+                                            }
+
+                                            ReactionEvent evt;
+                                            evt.added = (*event_name == "MESSAGE_REACTION_ADD");
+                                            evt.guild_id = guild_id;
+                                            evt.message_id = message_id;
+                                            evt.user_id = user_id;
+                                            evt.emoji_key = emoji_key;
+                                            evt.role_id = role_id;
+                                            enqueue_reaction_event(std::move(evt));
                                         }
                                     } else if (*op == 1) {
                                         int64_t seq = last_seq.load();

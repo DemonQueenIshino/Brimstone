@@ -113,4 +113,30 @@ std::vector<ChannelInfo> fetch_guild_channels(
     const std::string& bot_token,
     const std::string& guild_id);
 
+struct MemberRolesResult {
+    bool ok = false;
+    bool is_bot = false;
+    std::vector<std::string> roles;
+};
+
+// Fetches a member's current role IDs via GET /api/v10/guilds/{guild_id}/members/{user_id}.
+MemberRolesResult fetch_member_roles(
+    const std::string& bot_token,
+    const std::string& guild_id,
+    const std::string& user_id);
+
+// Grants a role via PUT /api/v10/guilds/{guild_id}/members/{user_id}/roles/{role_id}.
+bool add_member_role(
+    const std::string& bot_token,
+    const std::string& guild_id,
+    const std::string& user_id,
+    const std::string& role_id);
+
+// Removes a role via DELETE /api/v10/guilds/{guild_id}/members/{user_id}/roles/{role_id}.
+bool remove_member_role(
+    const std::string& bot_token,
+    const std::string& guild_id,
+    const std::string& user_id,
+    const std::string& role_id);
+
 } // namespace brimstone::bot
