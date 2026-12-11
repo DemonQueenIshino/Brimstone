@@ -1,4 +1,5 @@
 #include "discord_gateway.hpp"
+#include "discord_api.hpp"
 #include "json_utils.hpp"
 #include "settings_store.hpp"
 
@@ -8,7 +9,6 @@
 #include <windows.h>
 #include <winhttp.h>
 
-#include <algorithm>
 #include <cctype>
 #include <iostream>
 #include <mutex>
@@ -17,25 +17,6 @@
 namespace brimstone::bot {
 
 namespace {
-
-std::string trim_gw(const std::string& s) {
-    size_t start = 0;
-    while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) {
-        ++start;
-    }
-    size_t end = s.size();
-    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) {
-        --end;
-    }
-    return s.substr(start, end - start);
-}
-
-std::string to_lower_gw(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return s;
-}
 
 struct ScopedHInternetGw {
     HINTERNET handle = nullptr;
@@ -247,32 +228,42 @@ void DiscordGateway::run_loop(std::string token) {
             if (auto hb = get_json_int(msg, "heartbeat_interval")) {
                 heartbeat_ms.store(*hb);
             }
-            // Intents: GUILDS (1) | GUILD_MESSAGES (512) | MESSAGE_CONTENT (32768) = 33281
+            // Intents: GUILDS (1) — sufficient for Application Commands / INTERACTION_CREATE
             const std::string identify =
                 "{\"op\":2,\"d\":{\"token\":\"" + json::escape(token) +
-                "\",\"intents\":33281,\"properties\":{\"os\":\"windows\",\"browser\":\"brimstone\",\"device\":\"brimstone\"}}}";
+                "\",\"intents\":1,\"properties\":{\"os\":\"windows\",\"browser\":\"brimstone\",\"device\":\"brimstone\"}}}";
             send_ws_text(identify);
         } else if (*op == 0) {
             const auto event_name = json::get_string(msg, "t");
             if (event_name && *event_name == "READY") {
                 std::cout << "Brimstone Discord Gateway READY (bot is online).\n";
-            } else if (event_name && *event_name == "MESSAGE_CREATE" && settings_ != nullptr) {
+                std::thread([token]() {
+                    register_context_menu_commands(token);
+                }).detach();
+            } else if (event_name && *event_name == "INTERACTION_CREATE" && settings_ != nullptr) {
                 auto data_obj = json::get_object(msg, "d");
                 if (!data_obj) {
                     continue;
                 }
-                const std::string content = to_lower_gw(trim_gw(json::get_string(*data_obj, "content").value_or("")));
-                if (content == "/set-reaction-message") {
-                    const auto guild_id = json::get_string(*data_obj, "guild_id");
-                    const auto ref_obj = json::get_object(*data_obj, "message_reference");
-                    if (guild_id && ref_obj) {
-                        const auto target_msg_id = json::get_string(*ref_obj, "message_id");
-                        if (target_msg_id && !target_msg_id->empty()) {
-                            settings_->add_reaction_message(*guild_id, *target_msg_id);
-                            std::cout << "Saved reaction role message " << *target_msg_id
-                                      << " for guild " << *guild_id << ".\n";
-                        }
-                    }
+                const auto interaction_id = json::get_string(*data_obj, "id");
+                const auto interaction_token = json::get_string(*data_obj, "token");
+                const auto guild_id = json::get_string(*data_obj, "guild_id");
+                const auto cmd_data = json::get_object(*data_obj, "data");
+                if (!cmd_data || !interaction_id || !interaction_token) {
+                    continue;
+                }
+
+                const auto cmd_name = json::get_string(*cmd_data, "name");
+                const auto target_msg_id = json::get_string(*cmd_data, "target_id");
+                if (cmd_name && *cmd_name == "Set Reaction Message" && guild_id && target_msg_id) {
+                    settings_->add_reaction_message(*guild_id, *target_msg_id);
+                    std::cout << "Saved reaction role message " << *target_msg_id
+                              << " for guild " << *guild_id << ".\n";
+
+                    std::string reply_text = "Saved message `" + *target_msg_id + "` as a reaction role message.";
+                    std::thread([id = *interaction_id, tok = *interaction_token, reply_text]() {
+                        send_interaction_reply(id, tok, reply_text, true);
+                    }).detach();
                 }
             }
         } else if (*op == 1) {

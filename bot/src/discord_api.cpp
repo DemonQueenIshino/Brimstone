@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <iostream>
 #include <vector>
 
 namespace brimstone::bot {
@@ -45,7 +46,11 @@ struct HttpResponse {
     std::string error;
 };
 
-HttpResponse discord_get(const wchar_t* path, const std::wstring& auth_header) {
+HttpResponse discord_request(
+    const wchar_t* method,
+    const wchar_t* path,
+    const std::wstring& extra_headers,
+    const std::string& body_utf8) {
     HttpResponse resp;
 
     ScopedHInternet session(WinHttpOpen(
@@ -69,7 +74,7 @@ HttpResponse discord_get(const wchar_t* path, const std::wstring& auth_header) {
 
     ScopedHInternet request(WinHttpOpenRequest(
         connect,
-        L"GET",
+        method,
         path,
         nullptr,
         WINHTTP_NO_REFERER,
@@ -80,13 +85,18 @@ HttpResponse discord_get(const wchar_t* path, const std::wstring& auth_header) {
         return resp;
     }
 
-    WinHttpAddRequestHeaders(
-        request,
-        auth_header.c_str(),
-        static_cast<DWORD>(auth_header.size()),
-        WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+    if (!extra_headers.empty()) {
+        WinHttpAddRequestHeaders(
+            request,
+            extra_headers.c_str(),
+            static_cast<DWORD>(extra_headers.size()),
+            WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+    }
 
-    if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+    LPVOID body_ptr = body_utf8.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(body_utf8.data());
+    DWORD body_len = static_cast<DWORD>(body_utf8.size());
+
+    if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, body_ptr, body_len, body_len, 0) ||
         !WinHttpReceiveResponse(request, nullptr)) {
         resp.error = "Discord API request failed (" + std::to_string(GetLastError()) + ")";
         return resp;
@@ -129,7 +139,7 @@ BotStatusData fetch_bot_status(const std::string& bot_token) {
 
     const std::wstring auth_header = L"Authorization: Bot " + utf8_to_wide(bot_token) + L"\r\n";
 
-    HttpResponse me_resp = discord_get(L"/api/v10/users/@me", auth_header);
+    HttpResponse me_resp = discord_request(L"GET", L"/api/v10/users/@me", auth_header, "");
     if (!me_resp.error.empty()) {
         out.error_message = me_resp.error;
         return out;
@@ -143,7 +153,7 @@ BotStatusData fetch_bot_status(const std::string& bot_token) {
     out.bot.username = json::get_string(me_resp.body, "username").value_or("Brimstone");
     out.bot.avatar = json::get_string(me_resp.body, "avatar").value_or("");
 
-    HttpResponse guilds_resp = discord_get(L"/api/v10/users/@me/guilds", auth_header);
+    HttpResponse guilds_resp = discord_request(L"GET", L"/api/v10/users/@me/guilds", auth_header, "");
     if (!guilds_resp.error.empty()) {
         out.error_message = guilds_resp.error;
         return out;
@@ -165,6 +175,57 @@ BotStatusData fetch_bot_status(const std::string& bot_token) {
 
     out.ok = true;
     return out;
+}
+
+void register_context_menu_commands(const std::string& bot_token) {
+    BotStatusData status = fetch_bot_status(bot_token);
+    if (!status.ok || status.bot.id.empty()) {
+        std::cerr << "Could not register context menu commands: " << status.error_message << "\n";
+        return;
+    }
+
+    const std::wstring headers =
+        L"Authorization: Bot " + utf8_to_wide(bot_token) + L"\r\n"
+        L"Content-Type: application/json\r\n";
+
+    // Type 3 = MESSAGE context menu command (right-click message -> Apps -> Set Reaction Message)
+    const std::string payload = R"({"name":"Set Reaction Message","type":3})";
+
+    for (const auto& g : status.guilds) {
+        const std::string path_utf8 =
+            "/api/v10/applications/" + status.bot.id + "/guilds/" + g.id + "/commands";
+        HttpResponse resp = discord_request(L"POST", utf8_to_wide(path_utf8).c_str(), headers, payload);
+        if (resp.status == 200 || resp.status == 201) {
+            std::cout << "Registered 'Set Reaction Message' context command in guild " << g.id << ".\n";
+        } else {
+            std::cerr << "Failed to register context command in guild " << g.id
+                      << " (HTTP " << resp.status << ").\n";
+        }
+    }
+}
+
+bool send_interaction_reply(
+    const std::string& interaction_id,
+    const std::string& interaction_token,
+    const std::string& content,
+    bool ephemeral) {
+    if (interaction_id.empty() || interaction_token.empty()) {
+        return false;
+    }
+
+    const std::string path_utf8 =
+        "/api/v10/interactions/" + interaction_id + "/" + interaction_token + "/callback";
+    const std::string payload =
+        "{\"type\":4,\"data\":{\"content\":\"" + json::escape(content) +
+        (ephemeral ? "\",\"flags\":64}}" : "\"}}");
+
+    HttpResponse resp = discord_request(
+        L"POST",
+        utf8_to_wide(path_utf8).c_str(),
+        L"Content-Type: application/json\r\n",
+        payload);
+
+    return resp.error.empty() && (resp.status == 200 || resp.status == 204);
 }
 
 } // namespace brimstone::bot
