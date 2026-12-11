@@ -83,7 +83,7 @@ int main() {
         return 1;
     }
 
-    gateway.start(cfg.bot_token);
+    gateway.start(cfg.bot_token, &settings);
     open_frontend_in_browser(server.bound_port());
     server.run();
 

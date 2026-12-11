@@ -1,7 +1,9 @@
 #include "settings_store.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <sstream>
 
 namespace brimstone::bot {
 
@@ -17,6 +19,23 @@ std::string trim_s(const std::string& s) {
         --end;
     }
     return s.substr(start, end - start);
+}
+
+std::vector<std::string> split_csv(const std::string& s) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (pos < s.size()) {
+        size_t comma = s.find(',', pos);
+        std::string item = trim_s(comma == std::string::npos ? s.substr(pos) : s.substr(pos, comma - pos));
+        if (!item.empty()) {
+            out.push_back(std::move(item));
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        pos = comma + 1;
+    }
+    return out;
 }
 
 } // namespace
@@ -36,9 +55,16 @@ GuildSettings SettingsStore::get(const std::string& guild_id) {
     return GuildSettings{};
 }
 
-bool SettingsStore::save(const std::string& guild_id, const GuildSettings& settings) {
+bool SettingsStore::add_reaction_message(const std::string& guild_id, const std::string& message_id) {
+    if (guild_id.empty() || message_id.empty()) {
+        return false;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
-    map_[guild_id] = settings;
+    auto& ids = map_[guild_id].reaction_message_ids;
+    if (std::find(ids.begin(), ids.end(), message_id) != ids.end()) {
+        return true; // Already recorded
+    }
+    ids.push_back(message_id);
     return flush_locked();
 }
 
@@ -69,9 +95,8 @@ void SettingsStore::load_locked() {
         std::string key = trim_s(t.substr(0, eq));
         std::string val = trim_s(t.substr(eq + 1));
 
-        GuildSettings& gs = map_[current_guild];
-        if (key == "ReactionRolesEnabled") {
-            gs.reaction_roles_enabled = (val == "1" || val == "true");
+        if (key == "ReactionMessages") {
+            map_[current_guild].reaction_message_ids = split_csv(val);
         }
     }
 }
@@ -84,7 +109,14 @@ bool SettingsStore::flush_locked() {
     out << "; Brimstone Per-Guild Settings\n\n";
     for (const auto& [guild_id, gs] : map_) {
         out << "[" << guild_id << "]\n"
-            << "ReactionRolesEnabled=" << (gs.reaction_roles_enabled ? "1" : "0") << "\n\n";
+            << "ReactionMessages=";
+        for (size_t i = 0; i < gs.reaction_message_ids.size(); ++i) {
+            if (i > 0) {
+                out << ",";
+            }
+            out << gs.reaction_message_ids[i];
+        }
+        out << "\n\n";
     }
     return out.good();
 }

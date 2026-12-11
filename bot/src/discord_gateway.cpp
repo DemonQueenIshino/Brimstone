@@ -1,5 +1,6 @@
 #include "discord_gateway.hpp"
 #include "json_utils.hpp"
+#include "settings_store.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -7,6 +8,8 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <mutex>
 #include <vector>
@@ -14,6 +17,25 @@
 namespace brimstone::bot {
 
 namespace {
+
+std::string trim_gw(const std::string& s) {
+    size_t start = 0;
+    while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) {
+        ++start;
+    }
+    size_t end = s.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) {
+        --end;
+    }
+    return s.substr(start, end - start);
+}
+
+std::string to_lower_gw(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
 
 struct ScopedHInternetGw {
     HINTERNET handle = nullptr;
@@ -72,11 +94,12 @@ DiscordGateway::~DiscordGateway() {
     stop();
 }
 
-void DiscordGateway::start(const std::string& token) {
+void DiscordGateway::start(const std::string& token, SettingsStore* settings) {
     stop();
     if (token.empty()) {
         return;
     }
+    settings_ = settings;
     stop_requested_.store(false);
     stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     worker_ = std::thread(&DiscordGateway::run_loop, this, token);
@@ -224,14 +247,33 @@ void DiscordGateway::run_loop(std::string token) {
             if (auto hb = get_json_int(msg, "heartbeat_interval")) {
                 heartbeat_ms.store(*hb);
             }
+            // Intents: GUILDS (1) | GUILD_MESSAGES (512) | MESSAGE_CONTENT (32768) = 33281
             const std::string identify =
                 "{\"op\":2,\"d\":{\"token\":\"" + json::escape(token) +
-                "\",\"intents\":513,\"properties\":{\"os\":\"windows\",\"browser\":\"brimstone\",\"device\":\"brimstone\"}}}";
+                "\",\"intents\":33281,\"properties\":{\"os\":\"windows\",\"browser\":\"brimstone\",\"device\":\"brimstone\"}}}";
             send_ws_text(identify);
         } else if (*op == 0) {
             const auto event_name = json::get_string(msg, "t");
             if (event_name && *event_name == "READY") {
                 std::cout << "Brimstone Discord Gateway READY (bot is online).\n";
+            } else if (event_name && *event_name == "MESSAGE_CREATE" && settings_ != nullptr) {
+                auto data_obj = json::get_object(msg, "d");
+                if (!data_obj) {
+                    continue;
+                }
+                const std::string content = to_lower_gw(trim_gw(json::get_string(*data_obj, "content").value_or("")));
+                if (content == "/set-reaction-message") {
+                    const auto guild_id = json::get_string(*data_obj, "guild_id");
+                    const auto ref_obj = json::get_object(*data_obj, "message_reference");
+                    if (guild_id && ref_obj) {
+                        const auto target_msg_id = json::get_string(*ref_obj, "message_id");
+                        if (target_msg_id && !target_msg_id->empty()) {
+                            settings_->add_reaction_message(*guild_id, *target_msg_id);
+                            std::cout << "Saved reaction role message " << *target_msg_id
+                                      << " for guild " << *guild_id << ".\n";
+                        }
+                    }
+                }
             }
         } else if (*op == 1) {
             int64_t seq = last_seq.load();

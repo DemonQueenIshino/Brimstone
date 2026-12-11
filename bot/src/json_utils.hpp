@@ -156,4 +156,59 @@ inline std::vector<std::string> split_object_array(const std::string& json) {
     return objects;
 }
 
+// Extracts the raw JSON substring for a nested object value matching `key`.
+inline std::optional<std::string> get_object(const std::string& json, const std::string& key) {
+    const std::string needle = "\"" + key + "\"";
+    size_t pos = 0;
+    while ((pos = json.find(needle, pos)) != std::string::npos) {
+        size_t after_key = pos + needle.size();
+        while (after_key < json.size() && std::isspace(static_cast<unsigned char>(json[after_key]))) {
+            ++after_key;
+        }
+        if (after_key >= json.size() || json[after_key] != ':') {
+            pos = after_key;
+            continue;
+        }
+        size_t val_pos = after_key + 1;
+        while (val_pos < json.size() && std::isspace(static_cast<unsigned char>(json[val_pos]))) {
+            ++val_pos;
+        }
+        if (val_pos >= json.size()) {
+            return std::nullopt;
+        }
+        if (json[val_pos] != '{') {
+            pos = val_pos;
+            continue;
+        }
+        bool in_string = false;
+        bool escaped = false;
+        int depth = 0;
+        for (size_t i = val_pos; i < json.size(); ++i) {
+            char c = json[i];
+            if (in_string) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    in_string = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                in_string = true;
+            } else if (c == '{') {
+                ++depth;
+            } else if (c == '}') {
+                --depth;
+                if (depth == 0) {
+                    return json.substr(val_pos, i - val_pos + 1);
+                }
+            }
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 } // namespace brimstone::bot::json

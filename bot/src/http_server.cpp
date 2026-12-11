@@ -306,21 +306,15 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
             std::ostringstream out;
             out << "{"
                 << "\"guild_id\":\"" << json::escape(guild_id) << "\","
-                << "\"reaction_roles_enabled\":" << (gs.reaction_roles_enabled ? "true" : "false")
-                << "}";
+                << "\"reaction_messages\":[";
+            for (size_t i = 0; i < gs.reaction_message_ids.size(); ++i) {
+                if (i > 0) {
+                    out << ",";
+                }
+                out << "\"" << json::escape(gs.reaction_message_ids[i]) << "\"";
+            }
+            out << "]}";
             send_response(sock, 200, "OK", "application/json", out.str());
-        } else if (method == "POST") {
-            GuildSettings gs = settings_.get(guild_id);
-            if (auto rr = json::get_bool(body, "reaction_roles_enabled")) {
-                gs.reaction_roles_enabled = *rr;
-            }
-
-            if (settings_.save(guild_id, gs)) {
-                send_response(sock, 200, "OK", "application/json", "{\"ok\":true}");
-            } else {
-                send_response(sock, 500, "Internal Server Error", "application/json",
-                              "{\"error\":\"Failed to persist guild settings.\"}");
-            }
         } else {
             send_response(sock, 405, "Method Not Allowed", "application/json", "{\"error\":\"Method not allowed.\"}");
         }

@@ -119,48 +119,55 @@
       background: #2b2b2b;
       border-color: #cfcfcf;
     }
-    .settings-box {
+    .dropdown-box {
       background: #1c1c1c;
       border: 1px solid #ffffff;
       border-radius: 0;
-      padding: 22px;
     }
-    .check-row {
+    .dropdown-box summary {
+      padding: 14px 18px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #ffffff;
+      cursor: pointer;
+      user-select: none;
+      list-style: none;
       display: flex;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 16px;
-      font-size: 0.98rem;
-      color: #ffffff;
-      cursor: pointer;
+      justify-content: space-between;
     }
-    .check-row input[type="checkbox"] {
-      width: 17px;
-      height: 17px;
-      accent-color: #cfcfcf;
-      cursor: pointer;
+    .dropdown-box summary::-webkit-details-marker {
+      display: none;
     }
-    .save-btn {
-      background: #2e2e2e;
-      color: #ffffff;
+    .dropdown-box summary::after {
+      content: "▼";
+      font-size: 0.75rem;
+      color: #cfcfcf;
+    }
+    .dropdown-box[open] summary {
+      border-bottom: 1px solid #ffffff;
+    }
+    .dropdown-box[open] summary::after {
+      content: "▲";
+    }
+    .dropdown-box summary:hover {
+      background: #2b2b2b;
+    }
+    .dropdown-content {
+      padding: 16px 18px;
+    }
+    .rr-item {
+      padding: 10px 12px;
+      background: #000000;
       border: 1px solid #ffffff;
       border-radius: 0;
-      padding: 9px 18px;
-      font-size: 0.95rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s, color 0.15s;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.92rem;
+      color: #ffffff;
+      margin-bottom: 8px;
     }
-    .save-btn:hover {
-      background: #cfcfcf;
-      color: #000000;
-      border-color: #ffffff;
-    }
-    .status-msg {
-      margin-top: 12px;
-      font-size: 0.9rem;
-      color: #cfcfcf;
-      min-height: 20px;
+    .rr-item:last-child {
+      margin-bottom: 0;
     }
     .muted {
       color: #a8a8a8;
@@ -187,16 +194,12 @@
     <section id="settingsPage" style="display:none;">
       <button type="button" class="back-btn" id="backBtn">&larr; Back to Servers</button>
       <h2 class="page-title" id="settingsTitle">Server Settings</h2>
-      <div class="settings-box">
-        <form id="settingsForm">
-          <label class="check-row">
-            <input type="checkbox" id="reactionRolesEnabled" />
-            <span>Enable Reaction Roles</span>
-          </label>
-          <button type="submit" class="save-btn">Save</button>
-          <div id="saveStatus" class="status-msg"></div>
-        </form>
-      </div>
+      <details class="dropdown-box" id="reactionRolesDropdown">
+        <summary>Reaction Roles</summary>
+        <div class="dropdown-content" id="reactionMessagesList">
+          <div class="muted">no reaction messages set up yet</div>
+        </div>
+      </details>
     </section>
   </main>
 
@@ -271,16 +274,31 @@
       currentGuildId = guildId;
       document.getElementById('serversPage').style.display = 'none';
       document.getElementById('settingsPage').style.display = 'block';
-      document.getElementById('saveStatus').textContent = '';
 
       const guild = cachedGuilds.find(g => g.id === guildId);
       document.getElementById('settingsTitle').textContent = guild
         ? `${guild.name} — Settings`
         : `Server ${guildId} — Settings`;
 
+      const listEl = document.getElementById('reactionMessagesList');
+      listEl.innerHTML = '<div class="muted">Loading...</div>';
+
       const res = await fetch(`/api/guilds/${encodeURIComponent(guildId)}/settings`);
       const cfg = await res.json();
-      document.getElementById('reactionRolesEnabled').checked = !!cfg.reaction_roles_enabled;
+      const msgs = cfg.reaction_messages || [];
+
+      if (msgs.length === 0) {
+        listEl.innerHTML = '<div class="muted">no reaction messages set up yet</div>';
+        return;
+      }
+
+      listEl.innerHTML = '';
+      msgs.forEach(msgId => {
+        const row = document.createElement('div');
+        row.className = 'rr-item';
+        row.textContent = msgId;
+        listEl.appendChild(row);
+      });
     }
 
     function navigateToServer(guildId) {
@@ -302,24 +320,6 @@
       } else {
         renderServersPage();
       }
-    });
-
-    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!currentGuildId) return;
-
-      const saveStatus = document.getElementById('saveStatus');
-      saveStatus.textContent = 'Saving...';
-
-      const res = await fetch(`/api/guilds/${encodeURIComponent(currentGuildId)}/settings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          reaction_roles_enabled: document.getElementById('reactionRolesEnabled').checked
-        })
-      });
-
-      saveStatus.textContent = res.ok ? 'Saved.' : 'Failed to save.';
     });
 
     async function init() {

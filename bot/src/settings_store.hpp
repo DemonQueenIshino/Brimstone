@@ -3,11 +3,12 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace brimstone::bot {
 
 struct GuildSettings {
-    bool reaction_roles_enabled = false;
+    std::vector<std::string> reaction_message_ids;
 };
 
 class SettingsStore {
@@ -15,7 +16,7 @@ public:
     explicit SettingsStore(std::string ini_path);
 
     GuildSettings get(const std::string& guild_id);
-    bool save(const std::string& guild_id, const GuildSettings& settings);
+    bool add_reaction_message(const std::string& guild_id, const std::string& message_id);
 
 private:
     void load_locked();
