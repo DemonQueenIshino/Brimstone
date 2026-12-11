@@ -27,6 +27,21 @@ std::wstring utf8_to_wide(const std::string& s) {
     return out;
 }
 
+std::string get_env_str(const wchar_t* name) {
+    wchar_t buf[256]{};
+    DWORD len = GetEnvironmentVariableW(name, buf, 256);
+    if (len == 0 || len >= 256) {
+        return {};
+    }
+    int utf8_len = WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(len), nullptr, 0, nullptr, nullptr);
+    if (utf8_len <= 0) {
+        return {};
+    }
+    std::string out(static_cast<size_t>(utf8_len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(len), out.data(), utf8_len, nullptr, nullptr);
+    return out;
+}
+
 struct ScopedHInternet {
     HINTERNET handle = nullptr;
     explicit ScopedHInternet(HINTERNET h = nullptr) : handle(h) {}
@@ -49,7 +64,7 @@ struct HttpResponse {
 HttpResponse discord_request(
     const wchar_t* method,
     const wchar_t* path,
-    const std::wstring& extra_headers,
+    const std::vector<std::wstring>& headers,
     const std::string& body_utf8) {
     HttpResponse resp;
 
@@ -85,11 +100,12 @@ HttpResponse discord_request(
         return resp;
     }
 
-    if (!extra_headers.empty()) {
+    // Add each header individually so WINHTTP_ADDREQ_FLAG_REPLACE does not drop subsequent headers.
+    for (const auto& hdr : headers) {
         WinHttpAddRequestHeaders(
             request,
-            extra_headers.c_str(),
-            static_cast<DWORD>(extra_headers.size()),
+            hdr.c_str(),
+            static_cast<DWORD>(hdr.size()),
             WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
     }
 
@@ -137,9 +153,11 @@ BotStatusData fetch_bot_status(const std::string& bot_token) {
         return out;
     }
 
-    const std::wstring auth_header = L"Authorization: Bot " + utf8_to_wide(bot_token) + L"\r\n";
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token)
+    };
 
-    HttpResponse me_resp = discord_request(L"GET", L"/api/v10/users/@me", auth_header, "");
+    HttpResponse me_resp = discord_request(L"GET", L"/api/v10/users/@me", headers, "");
     if (!me_resp.error.empty()) {
         out.error_message = me_resp.error;
         return out;
@@ -153,7 +171,7 @@ BotStatusData fetch_bot_status(const std::string& bot_token) {
     out.bot.username = json::get_string(me_resp.body, "username").value_or("Brimstone");
     out.bot.avatar = json::get_string(me_resp.body, "avatar").value_or("");
 
-    HttpResponse guilds_resp = discord_request(L"GET", L"/api/v10/users/@me/guilds", auth_header, "");
+    HttpResponse guilds_resp = discord_request(L"GET", L"/api/v10/users/@me/guilds", headers, "");
     if (!guilds_resp.error.empty()) {
         out.error_message = guilds_resp.error;
         return out;
@@ -179,27 +197,39 @@ BotStatusData fetch_bot_status(const std::string& bot_token) {
 
 void register_context_menu_commands(const std::string& bot_token) {
     BotStatusData status = fetch_bot_status(bot_token);
-    if (!status.ok || status.bot.id.empty()) {
+    if (!status.ok) {
         std::cerr << "Could not register context menu commands: " << status.error_message << "\n";
         return;
     }
 
-    const std::wstring headers =
-        L"Authorization: Bot " + utf8_to_wide(bot_token) + L"\r\n"
-        L"Content-Type: application/json\r\n";
+    std::string app_id = get_env_str(L"BRIMSTONE_APP_ID");
+    if (app_id.empty()) {
+        app_id = get_env_str(L"DISCORD_APP_ID");
+    }
+    if (app_id.empty()) {
+        app_id = status.bot.id;
+    }
+    if (app_id.empty()) {
+        return;
+    }
+
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token),
+        L"Content-Type: application/json"
+    };
 
     // Type 3 = MESSAGE context menu command (right-click message -> Apps -> Set Reaction Message)
     const std::string payload = R"({"name":"Set Reaction Message","type":3})";
 
     for (const auto& g : status.guilds) {
         const std::string path_utf8 =
-            "/api/v10/applications/" + status.bot.id + "/guilds/" + g.id + "/commands";
+            "/api/v10/applications/" + app_id + "/guilds/" + g.id + "/commands";
         HttpResponse resp = discord_request(L"POST", utf8_to_wide(path_utf8).c_str(), headers, payload);
         if (resp.status == 200 || resp.status == 201) {
             std::cout << "Registered 'Set Reaction Message' context command in guild " << g.id << ".\n";
         } else {
             std::cerr << "Failed to register context command in guild " << g.id
-                      << " (HTTP " << resp.status << ").\n";
+                      << " (HTTP " << resp.status << "): " << resp.body << "\n";
         }
     }
 }
@@ -219,10 +249,14 @@ bool send_interaction_reply(
         "{\"type\":4,\"data\":{\"content\":\"" + json::escape(content) +
         (ephemeral ? "\",\"flags\":64}}" : "\"}}");
 
+    const std::vector<std::wstring> headers = {
+        L"Content-Type: application/json"
+    };
+
     HttpResponse resp = discord_request(
         L"POST",
         utf8_to_wide(path_utf8).c_str(),
-        L"Content-Type: application/json\r\n",
+        headers,
         payload);
 
     return resp.error.empty() && (resp.status == 200 || resp.status == 204);
