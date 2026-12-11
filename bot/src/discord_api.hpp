@@ -65,4 +65,41 @@ std::string fetch_message_content(
     const std::string& channel_id,
     const std::string& message_id);
 
+struct MessageUserRef {
+    std::string id;
+    std::string display_name;
+};
+
+struct MessageRenderData {
+    std::string content;
+    std::vector<MessageUserRef> mentions;
+};
+
+struct RoleInfo {
+    std::string id;
+    std::string name;
+    unsigned int color = 0;
+};
+
+struct ChannelInfo {
+    std::string id;
+    std::string name;
+};
+
+// Fetches message content and mentioned user names.
+MessageRenderData fetch_message_data(
+    const std::string& bot_token,
+    const std::string& channel_id,
+    const std::string& message_id);
+
+// Fetches guild roles (id, name, color) via GET /api/v10/guilds/{guild_id}/roles.
+std::vector<RoleInfo> fetch_guild_roles(
+    const std::string& bot_token,
+    const std::string& guild_id);
+
+// Fetches guild channels (id, name) via GET /api/v10/guilds/{guild_id}/channels.
+std::vector<ChannelInfo> fetch_guild_channels(
+    const std::string& bot_token,
+    const std::string& guild_id);
+
 } // namespace brimstone::bot

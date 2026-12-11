@@ -303,22 +303,60 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
 
         if (method == "GET") {
             GuildSettings gs = settings_.get(guild_id);
+            const auto roles = fetch_guild_roles(config_.bot_token, guild_id);
+            const auto channels = fetch_guild_channels(config_.bot_token, guild_id);
+
+            auto format_hex_color = [](unsigned int color) -> std::string {
+                if (color == 0) {
+                    return {};
+                }
+                char hex[8];
+                std::snprintf(hex, sizeof(hex), "#%06x", color & 0xFFFFFFu);
+                return hex;
+            };
+
             std::ostringstream out;
             out << "{"
                 << "\"guild_id\":\"" << json::escape(guild_id) << "\","
-                << "\"reaction_messages\":[";
+                << "\"roles\":{";
+            for (size_t i = 0; i < roles.size(); ++i) {
+                if (i > 0) {
+                    out << ",";
+                }
+                const auto& r = roles[i];
+                out << "\"" << json::escape(r.id) << "\":{"
+                    << "\"name\":\"" << json::escape(r.name) << "\","
+                    << "\"color\":\"" << format_hex_color(r.color) << "\"}";
+            }
+            out << "},\"channels\":{";
+            for (size_t i = 0; i < channels.size(); ++i) {
+                if (i > 0) {
+                    out << ",";
+                }
+                const auto& ch = channels[i];
+                out << "\"" << json::escape(ch.id) << "\":\"" << json::escape(ch.name) << "\"";
+            }
+            out << "},\"reaction_messages\":[";
             for (size_t i = 0; i < gs.reaction_messages.size(); ++i) {
                 if (i > 0) {
                     out << ",";
                 }
                 const auto& rm = gs.reaction_messages[i];
-                const std::string live_content =
-                    fetch_message_content(config_.bot_token, rm.channel_id, rm.id);
+                const MessageRenderData md =
+                    fetch_message_data(config_.bot_token, rm.channel_id, rm.id);
                 out << "{"
                     << "\"id\":\"" << json::escape(rm.id) << "\","
                     << "\"channel_id\":\"" << json::escape(rm.channel_id) << "\","
-                    << "\"content\":\"" << json::escape(live_content) << "\""
-                    << "}";
+                    << "\"content\":\"" << json::escape(md.content) << "\","
+                    << "\"mentions\":{";
+                for (size_t j = 0; j < md.mentions.size(); ++j) {
+                    if (j > 0) {
+                        out << ",";
+                    }
+                    out << "\"" << json::escape(md.mentions[j].id) << "\":\""
+                        << json::escape(md.mentions[j].display_name) << "\"";
+                }
+                out << "}}";
             }
             out << "]}";
             send_response(sock, 200, "OK", "application/json", out.str());

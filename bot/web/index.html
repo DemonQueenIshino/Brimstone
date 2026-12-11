@@ -170,6 +170,19 @@
     .rr-item:last-child {
       margin-bottom: 0;
     }
+    .discord-emoji {
+      width: 1.35em;
+      height: 1.35em;
+      vertical-align: -0.25em;
+      object-fit: contain;
+    }
+    .discord-pill {
+      display: inline;
+      padding: 1px 4px;
+      background: #2e2e2e;
+      color: #ffffff;
+      font-weight: 600;
+    }
     .muted {
       color: #a8a8a8;
       font-size: 0.95rem;
@@ -287,6 +300,8 @@
       const res = await fetch(`/api/guilds/${encodeURIComponent(guildId)}/settings`);
       const cfg = await res.json();
       const msgs = cfg.reaction_messages || [];
+      const roles = cfg.roles || {};
+      const channels = cfg.channels || {};
 
       if (msgs.length === 0) {
         listEl.innerHTML = '<div class="muted">no reaction messages set up yet</div>';
@@ -300,10 +315,70 @@
         if (typeof msg === 'string') {
           row.textContent = msg;
         } else {
-          row.textContent = msg.content && msg.content.trim().length > 0 ? msg.content : msg.id;
+          const text = (msg.content && msg.content.trim().length > 0) ? msg.content : msg.id;
+          appendRenderedDiscordContent(row, text, msg.mentions || {}, roles, channels);
         }
         listEl.appendChild(row);
       });
+    }
+
+    function appendRenderedDiscordContent(container, text, mentions, roles, channels) {
+      // Matches custom emojis (<:name:id> / <a:name:id>), role (<@&id>), user (<@id>/<@!id>), channel (<#id>)
+      const tokenRe = /<(a?):([a-zA-Z0-9_]+):(\d+)>|<@&(\d+)>|<@!?(\d+)>|<#(\d+)>/g;
+      let lastIndex = 0;
+      let match;
+
+      while ((match = tokenRe.exec(text)) !== null) {
+        if (match.index > lastIndex) {
+          container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+        }
+
+        if (match[3]) {
+          // Custom emoji
+          const animated = match[1] === 'a';
+          const emojiName = match[2];
+          const emojiId = match[3];
+          const img = document.createElement('img');
+          img.className = 'discord-emoji';
+          img.src = `https://cdn.discordapp.com/emojis/${emojiId}.${animated ? 'gif' : 'webp'}?size=32`;
+          img.alt = `:${emojiName}:`;
+          img.title = `:${emojiName}:`;
+          container.appendChild(img);
+        } else if (match[4]) {
+          // Role mention
+          const roleId = match[4];
+          const role = roles[roleId];
+          const span = document.createElement('span');
+          span.className = 'discord-pill';
+          span.textContent = role && role.name ? `@${role.name}` : `@${roleId}`;
+          if (role && role.color) {
+            span.style.color = role.color;
+          }
+          container.appendChild(span);
+        } else if (match[5]) {
+          // User mention
+          const userId = match[5];
+          const userName = mentions[userId];
+          const span = document.createElement('span');
+          span.className = 'discord-pill';
+          span.textContent = userName ? `@${userName}` : `@${userId}`;
+          container.appendChild(span);
+        } else if (match[6]) {
+          // Channel mention
+          const chId = match[6];
+          const chName = channels[chId];
+          const span = document.createElement('span');
+          span.className = 'discord-pill';
+          span.textContent = chName ? `#${chName}` : `#${chId}`;
+          container.appendChild(span);
+        }
+
+        lastIndex = tokenRe.lastIndex;
+      }
+
+      if (lastIndex < text.length) {
+        container.appendChild(document.createTextNode(text.slice(lastIndex)));
+      }
     }
 
     function navigateToServer(guildId) {

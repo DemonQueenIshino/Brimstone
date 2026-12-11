@@ -363,8 +363,16 @@ std::string fetch_message_content(
     const std::string& bot_token,
     const std::string& channel_id,
     const std::string& message_id) {
+    return fetch_message_data(bot_token, channel_id, message_id).content;
+}
+
+MessageRenderData fetch_message_data(
+    const std::string& bot_token,
+    const std::string& channel_id,
+    const std::string& message_id) {
+    MessageRenderData out;
     if (bot_token.empty() || channel_id.empty() || message_id.empty()) {
-        return {};
+        return out;
     }
 
     const std::string path_utf8 =
@@ -375,9 +383,117 @@ std::string fetch_message_content(
 
     HttpResponse resp = discord_request(L"GET", utf8_to_wide(path_utf8).c_str(), headers, "");
     if (!resp.error.empty() || resp.status != 200) {
-        return {};
+        return out;
     }
-    return json::get_string(resp.body, "content").value_or("");
+
+    out.content = json::get_string(resp.body, "content").value_or("");
+
+    // Extract "mentions" array: [{ "id": "...", "username": "...", "global_name": "..." }, ...]
+    const std::string needle = "\"mentions\"";
+    size_t pos = resp.body.find(needle);
+    if (pos != std::string::npos) {
+        size_t bracket = resp.body.find('[', pos + needle.size());
+        if (bracket != std::string::npos) {
+            bool in_str = false;
+            bool esc = false;
+            int depth = 0;
+            size_t arr_end = std::string::npos;
+            for (size_t i = bracket; i < resp.body.size(); ++i) {
+                char c = resp.body[i];
+                if (in_str) {
+                    if (esc) { esc = false; }
+                    else if (c == '\\') { esc = true; }
+                    else if (c == '"') { in_str = false; }
+                    continue;
+                }
+                if (c == '"') { in_str = true; }
+                else if (c == '[') { ++depth; }
+                else if (c == ']') {
+                    --depth;
+                    if (depth == 0) {
+                        arr_end = i;
+                        break;
+                    }
+                }
+            }
+            if (arr_end != std::string::npos) {
+                const std::string arr_json = resp.body.substr(bracket, arr_end - bracket + 1);
+                for (const auto& uobj : json::split_object_array(arr_json)) {
+                    MessageUserRef u;
+                    u.id = json::get_string(uobj, "id").value_or("");
+                    std::string gname = json::get_string(uobj, "global_name").value_or("");
+                    std::string uname = json::get_string(uobj, "username").value_or("");
+                    u.display_name = !gname.empty() ? gname : uname;
+                    if (!u.id.empty() && !u.display_name.empty()) {
+                        out.mentions.push_back(std::move(u));
+                    }
+                }
+            }
+        }
+    }
+
+    return out;
+}
+
+std::vector<RoleInfo> fetch_guild_roles(
+    const std::string& bot_token,
+    const std::string& guild_id) {
+    std::vector<RoleInfo> roles;
+    if (bot_token.empty() || guild_id.empty()) {
+        return roles;
+    }
+
+    const std::string path_utf8 = "/api/v10/guilds/" + guild_id + "/roles";
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token)
+    };
+
+    HttpResponse resp = discord_request(L"GET", utf8_to_wide(path_utf8).c_str(), headers, "");
+    if (!resp.error.empty() || resp.status != 200) {
+        return roles;
+    }
+
+    for (const auto& obj : json::split_object_array(resp.body)) {
+        RoleInfo r;
+        r.id = json::get_string(obj, "id").value_or("");
+        r.name = json::get_string(obj, "name").value_or("");
+        if (auto c = json::get_int(obj, "color")) {
+            r.color = static_cast<unsigned int>(*c);
+        }
+        if (!r.id.empty() && !r.name.empty()) {
+            roles.push_back(std::move(r));
+        }
+    }
+    return roles;
+}
+
+std::vector<ChannelInfo> fetch_guild_channels(
+    const std::string& bot_token,
+    const std::string& guild_id) {
+    std::vector<ChannelInfo> channels;
+    if (bot_token.empty() || guild_id.empty()) {
+        return channels;
+    }
+
+    const std::string path_utf8 = "/api/v10/guilds/" + guild_id + "/channels";
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token)
+    };
+
+    HttpResponse resp = discord_request(L"GET", utf8_to_wide(path_utf8).c_str(), headers, "");
+    if (!resp.error.empty() || resp.status != 200) {
+        return channels;
+    }
+
+    for (const auto& obj : json::split_object_array(resp.body)) {
+        ChannelInfo ch;
+        ch.id = json::get_string(obj, "id").value_or("");
+        ch.name = json::get_string(obj, "name").value_or("");
+        if (!ch.id.empty() && !ch.name.empty()) {
+            channels.push_back(std::move(ch));
+        }
+    }
+    return channels;
 }
 
 } // namespace brimstone::bot
