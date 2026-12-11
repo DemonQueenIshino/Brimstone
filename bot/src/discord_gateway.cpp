@@ -423,6 +423,26 @@ void DiscordGateway::run_loop(std::string token) {
                                                 } else {
                                                     std::cerr << "Received 'Set Reaction Message' outside a guild or without target_id.\n";
                                                 }
+                                            } else if (cmd_name && *cmd_name == "Remove Reaction Message") {
+                                                if (guild_id && target_msg_id && !target_msg_id->empty()) {
+                                                    const bool removed = settings_->remove_reaction_message(*guild_id, *target_msg_id);
+                                                    if (removed) {
+                                                        std::cout << "Removed reaction role message " << *target_msg_id
+                                                                  << " from server " << *guild_id << ".\n";
+                                                    } else {
+                                                        std::cout << "Message " << *target_msg_id
+                                                                  << " was not in the reaction role list for server " << *guild_id << ".\n";
+                                                    }
+
+                                                    std::string reply_text = removed
+                                                        ? ("Removed message `" + *target_msg_id + "` from reaction role messages.")
+                                                        : ("Message `" + *target_msg_id + "` is not currently set as a reaction role message.");
+                                                    std::thread([id = *interaction_id, tok = *interaction_token, reply_text]() {
+                                                        send_interaction_reply(id, tok, reply_text, true);
+                                                    }).detach();
+                                                } else {
+                                                    std::cerr << "Received 'Remove Reaction Message' outside a guild or without target_id.\n";
+                                                }
                                             }
                                         }
                                     } else if (*op == 1) {

@@ -70,9 +70,17 @@ struct MessageUserRef {
     std::string display_name;
 };
 
+struct ReactionRef {
+    std::string emoji_id;
+    std::string emoji_name;
+    bool animated = false;
+    int count = 0;
+};
+
 struct MessageRenderData {
     std::string content;
     std::vector<MessageUserRef> mentions;
+    std::vector<ReactionRef> reactions;
 };
 
 struct RoleInfo {

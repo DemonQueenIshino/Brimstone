@@ -25,6 +25,9 @@ public:
         const std::string& guild_id,
         const std::string& message_id,
         const std::string& channel_id = "");
+    bool remove_reaction_message(
+        const std::string& guild_id,
+        const std::string& message_id);
 
 private:
     void load_locked();

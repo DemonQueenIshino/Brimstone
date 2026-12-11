@@ -356,7 +356,20 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
                     out << "\"" << json::escape(md.mentions[j].id) << "\":\""
                         << json::escape(md.mentions[j].display_name) << "\"";
                 }
-                out << "}}";
+                out << "},\"reactions\":[";
+                for (size_t j = 0; j < md.reactions.size(); ++j) {
+                    if (j > 0) {
+                        out << ",";
+                    }
+                    const auto& rx = md.reactions[j];
+                    out << "{"
+                        << "\"id\":\"" << json::escape(rx.emoji_id) << "\","
+                        << "\"name\":\"" << json::escape(rx.emoji_name) << "\","
+                        << "\"animated\":" << (rx.animated ? "true" : "false") << ","
+                        << "\"count\":" << rx.count
+                        << "}";
+                }
+                out << "]}";
             }
             out << "]}";
             send_response(sock, 200, "OK", "application/json", out.str());

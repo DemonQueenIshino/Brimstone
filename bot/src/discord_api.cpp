@@ -256,27 +256,26 @@ bool register_guild_context_menu_command(
         L"Content-Type: application/json"
     };
 
-    // Type 3 = MESSAGE context menu command (right-click message -> Apps -> Set Reaction Message)
-    const std::string payload = R"({"name":"Set Reaction Message","type":3})";
+    // Type 3 = MESSAGE context menu commands (right-click message -> Apps)
+    const std::string payload =
+        R"([{"name":"Set Reaction Message","type":3},{"name":"Remove Reaction Message","type":3}])";
     const std::string path_utf8 =
         "/api/v10/applications/" + app_id + "/guilds/" + guild_id + "/commands";
     const std::wstring path_wide = utf8_to_wide(path_utf8);
 
-    HttpResponse resp = discord_request(L"POST", path_wide.c_str(), headers, payload);
+    HttpResponse resp = discord_request(L"PUT", path_wide.c_str(), headers, payload);
     if (!resp.error.empty()) {
-        std::cerr << "Failed to register 'Set Reaction Message' in " << label
+        std::cerr << "Failed to register reaction context commands in " << label
                   << ": " << resp.error << "\n";
         return false;
     }
 
     if (resp.status == 200 || resp.status == 201) {
-        const std::string cmd_id = json::get_string(resp.body, "id").value_or("unknown");
-        std::cout << "[OK] Registered 'Set Reaction Message' context command in " << label
-                  << " (command ID: " << cmd_id << ").\n";
+        std::cout << "[OK] Registered 'Set Reaction Message' & 'Remove Reaction Message' in " << label << ".\n";
         return true;
     }
 
-    std::cerr << "Failed to register 'Set Reaction Message' in " << label
+    std::cerr << "Failed to register reaction context commands in " << label
               << " (HTTP " << resp.status << "): " << resp.body << "\n";
     if (resp.status == 403) {
         std::cerr << "  -> Hint: Re-invite the bot to this server with BOTH 'bot' and "
@@ -388,46 +387,74 @@ MessageRenderData fetch_message_data(
 
     out.content = json::get_string(resp.body, "content").value_or("");
 
-    // Extract "mentions" array: [{ "id": "...", "username": "...", "global_name": "..." }, ...]
-    const std::string needle = "\"mentions\"";
-    size_t pos = resp.body.find(needle);
-    if (pos != std::string::npos) {
-        size_t bracket = resp.body.find('[', pos + needle.size());
-        if (bracket != std::string::npos) {
-            bool in_str = false;
-            bool esc = false;
-            int depth = 0;
-            size_t arr_end = std::string::npos;
-            for (size_t i = bracket; i < resp.body.size(); ++i) {
-                char c = resp.body[i];
-                if (in_str) {
-                    if (esc) { esc = false; }
-                    else if (c == '\\') { esc = true; }
-                    else if (c == '"') { in_str = false; }
-                    continue;
-                }
-                if (c == '"') { in_str = true; }
-                else if (c == '[') { ++depth; }
-                else if (c == ']') {
-                    --depth;
-                    if (depth == 0) {
-                        arr_end = i;
-                        break;
-                    }
+    auto extract_array = [&](const std::string& key) -> std::string {
+        const std::string needle = "\"" + key + "\"";
+        size_t pos = resp.body.find(needle);
+        if (pos == std::string::npos) {
+            return {};
+        }
+        size_t colon = resp.body.find(':', pos + needle.size());
+        if (colon == std::string::npos) {
+            return {};
+        }
+        size_t bracket = colon + 1;
+        while (bracket < resp.body.size() && std::isspace(static_cast<unsigned char>(resp.body[bracket]))) {
+            ++bracket;
+        }
+        if (bracket >= resp.body.size() || resp.body[bracket] != '[') {
+            return {};
+        }
+        bool in_str = false;
+        bool esc = false;
+        int depth = 0;
+        for (size_t i = bracket; i < resp.body.size(); ++i) {
+            char c = resp.body[i];
+            if (in_str) {
+                if (esc) { esc = false; }
+                else if (c == '\\') { esc = true; }
+                else if (c == '"') { in_str = false; }
+                continue;
+            }
+            if (c == '"') { in_str = true; }
+            else if (c == '[') { ++depth; }
+            else if (c == ']') {
+                --depth;
+                if (depth == 0) {
+                    return resp.body.substr(bracket, i - bracket + 1);
                 }
             }
-            if (arr_end != std::string::npos) {
-                const std::string arr_json = resp.body.substr(bracket, arr_end - bracket + 1);
-                for (const auto& uobj : json::split_object_array(arr_json)) {
-                    MessageUserRef u;
-                    u.id = json::get_string(uobj, "id").value_or("");
-                    std::string gname = json::get_string(uobj, "global_name").value_or("");
-                    std::string uname = json::get_string(uobj, "username").value_or("");
-                    u.display_name = !gname.empty() ? gname : uname;
-                    if (!u.id.empty() && !u.display_name.empty()) {
-                        out.mentions.push_back(std::move(u));
-                    }
-                }
+        }
+        return {};
+    };
+
+    // Extract "mentions" array: [{ "id": "...", "username": "...", "global_name": "..." }, ...]
+    if (const std::string mentions_json = extract_array("mentions"); !mentions_json.empty()) {
+        for (const auto& uobj : json::split_object_array(mentions_json)) {
+            MessageUserRef u;
+            u.id = json::get_string(uobj, "id").value_or("");
+            std::string gname = json::get_string(uobj, "global_name").value_or("");
+            std::string uname = json::get_string(uobj, "username").value_or("");
+            u.display_name = !gname.empty() ? gname : uname;
+            if (!u.id.empty() && !u.display_name.empty()) {
+                out.mentions.push_back(std::move(u));
+            }
+        }
+    }
+
+    // Extract "reactions" array: [{ "count": 1, "emoji": { "id": "...", "name": "...", "animated": false } }, ...]
+    if (const std::string reactions_json = extract_array("reactions"); !reactions_json.empty()) {
+        for (const auto& robj : json::split_object_array(reactions_json)) {
+            ReactionRef rx;
+            if (auto cnt = json::get_int(robj, "count")) {
+                rx.count = static_cast<int>(*cnt);
+            }
+            if (auto emoji_obj = json::get_object(robj, "emoji")) {
+                rx.emoji_id = json::get_string(*emoji_obj, "id").value_or("");
+                rx.emoji_name = json::get_string(*emoji_obj, "name").value_or("");
+                rx.animated = json::get_bool(*emoji_obj, "animated").value_or(false);
+            }
+            if (!rx.emoji_name.empty() || !rx.emoji_id.empty()) {
+                out.reactions.push_back(std::move(rx));
             }
         }
     }

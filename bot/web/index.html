@@ -183,6 +183,29 @@
       color: #ffffff;
       font-weight: 600;
     }
+    .rr-reactions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid #2e2e2e;
+    }
+    .rr-reaction-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      background: #1c1c1c;
+      border: 1px solid #ffffff;
+      border-radius: 0;
+      font-size: 0.85rem;
+      color: #ffffff;
+    }
+    .rr-reaction-count {
+      color: #cfcfcf;
+      font-size: 0.8rem;
+    }
     .muted {
       color: #a8a8a8;
       font-size: 0.95rem;
@@ -315,8 +338,43 @@
         if (typeof msg === 'string') {
           row.textContent = msg;
         } else {
+          const textDiv = document.createElement('div');
           const text = (msg.content && msg.content.trim().length > 0) ? msg.content : msg.id;
-          appendRenderedDiscordContent(row, text, msg.mentions || {}, roles, channels);
+          appendRenderedDiscordContent(textDiv, text, msg.mentions || {}, roles, channels);
+          row.appendChild(textDiv);
+
+          const reactions = msg.reactions || [];
+          const rxBar = document.createElement('div');
+          rxBar.className = 'rr-reactions';
+          if (reactions.length === 0) {
+            const none = document.createElement('span');
+            none.className = 'muted';
+            none.textContent = 'No reactions yet';
+            rxBar.appendChild(none);
+          } else {
+            reactions.forEach(rx => {
+              const chip = document.createElement('span');
+              chip.className = 'rr-reaction-chip';
+              if (rx.id) {
+                const img = document.createElement('img');
+                img.className = 'discord-emoji';
+                img.src = `https://cdn.discordapp.com/emojis/${rx.id}.${rx.animated ? 'gif' : 'webp'}?size=32`;
+                img.alt = `:${rx.name}:`;
+                img.title = `:${rx.name}:`;
+                chip.appendChild(img);
+              } else {
+                const emojiSpan = document.createElement('span');
+                emojiSpan.textContent = rx.name;
+                chip.appendChild(emojiSpan);
+              }
+              const cnt = document.createElement('span');
+              cnt.className = 'rr-reaction-count';
+              cnt.textContent = String(rx.count || 0);
+              chip.appendChild(cnt);
+              rxBar.appendChild(chip);
+            });
+          }
+          row.appendChild(rxBar);
         }
         listEl.appendChild(row);
       });

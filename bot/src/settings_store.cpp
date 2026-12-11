@@ -85,6 +85,27 @@ bool SettingsStore::add_reaction_message(
     return flush_locked();
 }
 
+bool SettingsStore::remove_reaction_message(
+    const std::string& guild_id,
+    const std::string& message_id) {
+    if (guild_id.empty() || message_id.empty()) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = map_.find(guild_id);
+    if (it == map_.end()) {
+        return false;
+    }
+    auto& msgs = it->second.reaction_messages;
+    for (auto mit = msgs.begin(); mit != msgs.end(); ++mit) {
+        if (mit->id == message_id) {
+            msgs.erase(mit);
+            return flush_locked();
+        }
+    }
+    return false;
+}
+
 void SettingsStore::load_locked() {
     std::ifstream in(ini_path_, std::ios::binary);
     if (!in.is_open()) {
