@@ -9,12 +9,13 @@ namespace brimstone::bot {
 
 struct ReactionMessage {
     std::string id;
-    std::string channel_id;
+    std::string channel_id; // Cached in memory only (not written to INI)
     // Per-message mapping: emoji_key -> role_id
     std::unordered_map<std::string, std::string> role_ties;
 };
 
 struct GuildSettings {
+    std::string guild_name;
     std::vector<ReactionMessage> reaction_messages;
 };
 
@@ -25,9 +26,14 @@ std::string make_emoji_key(const std::string& emoji_id, const std::string& emoji
 
 class SettingsStore {
 public:
-    explicit SettingsStore(std::string ini_path);
+    explicit SettingsStore(std::string settings_dir);
 
     GuildSettings get(const std::string& guild_id);
+    void set_guild_name(const std::string& guild_id, const std::string& guild_name);
+    void set_message_channel(
+        const std::string& guild_id,
+        const std::string& message_id,
+        const std::string& channel_id);
     bool add_reaction_message(
         const std::string& guild_id,
         const std::string& message_id,
@@ -42,10 +48,12 @@ public:
         const std::string& role_id);
 
 private:
-    void load_locked();
-    bool flush_locked();
+    void load_all_locked();
+    void load_guild_file_locked(const std::string& guild_id, const std::string& file_path);
+    void migrate_legacy_ini_locked();
+    bool flush_guild_locked(const std::string& guild_id);
 
-    std::string ini_path_;
+    std::string settings_dir_;
     std::mutex mutex_;
     std::unordered_map<std::string, GuildSettings> map_;
 };

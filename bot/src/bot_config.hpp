@@ -10,7 +10,7 @@ struct WebConfig {
     std::string application_id;
     uint16_t port = 8080;
     std::string web_root = "web";
-    std::string settings_ini = "guild_settings.ini";
+    std::string settings_dir = "guildsettings";
 };
 
 // Loads BotToken, ApplicationId, and optional [Web] Port from brimstone.ini, overriding

@@ -379,6 +379,9 @@ void DiscordGateway::run_loop(std::string token) {
                                                 const std::string gname = json::get_string(*d_obj, "name").value_or("");
                                                 const bool unavail = json::get_bool(*d_obj, "unavailable").value_or(false);
                                                 if (!gid.empty() && !unavail) {
+                                                    if (settings_ != nullptr && !gname.empty()) {
+                                                        settings_->set_guild_name(gid, gname);
+                                                    }
                                                     enqueue_guild_registration(gid, gname);
                                                 }
                                             }

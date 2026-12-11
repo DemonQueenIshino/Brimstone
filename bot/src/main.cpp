@@ -75,13 +75,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
         brimstone::bot::WebConfig cfg = brimstone::bot::load_web_config(ini_path);
         cfg.web_root = (exe_dir / "web").u8string();
-        cfg.settings_ini = (exe_dir / "guild_settings.ini").u8string();
+        cfg.settings_dir = (exe_dir / "guildsettings").u8string();
 
         if (!cfg.application_id.empty()) {
             std::cout << "Configured Application ID: " << cfg.application_id << "\n";
         }
 
-        brimstone::bot::SettingsStore settings(cfg.settings_ini);
+        brimstone::bot::SettingsStore settings(cfg.settings_dir);
         brimstone::bot::DiscordGateway gateway;
         brimstone::bot::HttpServer server(cfg, settings);
 

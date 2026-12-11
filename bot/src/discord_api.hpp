@@ -79,6 +79,7 @@ struct ReactionRef {
 };
 
 struct MessageRenderData {
+    bool ok = false;
     std::string content;
     std::vector<MessageUserRef> mentions;
     std::vector<ReactionRef> reactions;
@@ -93,6 +94,7 @@ struct RoleInfo {
 struct ChannelInfo {
     std::string id;
     std::string name;
+    int type = 0;
 };
 
 // Fetches message content and mentioned user names.

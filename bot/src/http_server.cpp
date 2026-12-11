@@ -294,6 +294,9 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
 
         for (size_t i = 0; i < st.guilds.size(); ++i) {
             const auto& g = st.guilds[i];
+            if (!g.id.empty() && !g.name.empty()) {
+                settings_.set_guild_name(g.id, g.name);
+            }
             if (i > 0) {
                 out << ",";
             }
@@ -350,11 +353,31 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
                     out << ",";
                 }
                 const auto& rm = gs.reaction_messages[i];
-                const MessageRenderData md =
-                    fetch_message_data(config_.bot_token, rm.channel_id, rm.id);
+                std::string resolved_channel = rm.channel_id;
+                MessageRenderData md;
+                if (!resolved_channel.empty()) {
+                    md = fetch_message_data(config_.bot_token, resolved_channel, rm.id);
+                }
+                if (!md.ok) {
+                    for (const auto& ch : channels) {
+                        if (ch.type != 0 && ch.type != 5 && ch.type != 10 && ch.type != 11 && ch.type != 12) {
+                            continue;
+                        }
+                        if (ch.id == resolved_channel) {
+                            continue;
+                        }
+                        MessageRenderData probe = fetch_message_data(config_.bot_token, ch.id, rm.id);
+                        if (probe.ok) {
+                            md = std::move(probe);
+                            resolved_channel = ch.id;
+                            settings_.set_message_channel(guild_id, rm.id, ch.id);
+                            break;
+                        }
+                    }
+                }
                 out << "{"
                     << "\"id\":\"" << json::escape(rm.id) << "\","
-                    << "\"channel_id\":\"" << json::escape(rm.channel_id) << "\","
+                    << "\"channel_id\":\"" << json::escape(resolved_channel) << "\","
                     << "\"content\":\"" << json::escape(md.content) << "\","
                     << "\"mentions\":{";
                 for (size_t j = 0; j < md.mentions.size(); ++j) {

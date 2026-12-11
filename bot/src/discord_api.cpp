@@ -496,6 +496,7 @@ MessageRenderData fetch_message_data(
         }
     }
 
+    out.ok = true;
     return out;
 }
 
@@ -553,6 +554,9 @@ std::vector<ChannelInfo> fetch_guild_channels(
         ChannelInfo ch;
         ch.id = json::get_string(obj, "id").value_or("");
         ch.name = json::get_string(obj, "name").value_or("");
+        if (auto tp = json::get_int(obj, "type")) {
+            ch.type = static_cast<int>(*tp);
+        }
         if (!ch.id.empty() && !ch.name.empty()) {
             channels.push_back(std::move(ch));
         }
