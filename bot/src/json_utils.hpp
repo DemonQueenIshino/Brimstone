@@ -258,6 +258,57 @@ inline std::optional<int64_t> get_int(const std::string& json, const std::string
     }
 }
 
+// Extracts a top-level numeric (floating-point or integer) value matching `key` from a JSON object.
+inline std::optional<double> get_double(const std::string& json, const std::string& key) {
+    auto val_pos = detail::find_top_level_key(json, key);
+    if (!val_pos || *val_pos >= json.size()) {
+        return std::nullopt;
+    }
+    size_t p = *val_pos;
+    if (json[p] != '-' && !std::isdigit(static_cast<unsigned char>(json[p]))) {
+        return std::nullopt;
+    }
+    size_t end_pos = p;
+    if (json[end_pos] == '-') {
+        ++end_pos;
+    }
+    size_t int_start = end_pos;
+    while (end_pos < json.size() && std::isdigit(static_cast<unsigned char>(json[end_pos]))) {
+        ++end_pos;
+    }
+    if (end_pos == int_start) {
+        return std::nullopt;
+    }
+    if (end_pos < json.size() && json[end_pos] == '.') {
+        ++end_pos;
+        size_t frac_start = end_pos;
+        while (end_pos < json.size() && std::isdigit(static_cast<unsigned char>(json[end_pos]))) {
+            ++end_pos;
+        }
+        if (end_pos == frac_start) {
+            return std::nullopt;
+        }
+    }
+    if (end_pos < json.size() && (json[end_pos] == 'e' || json[end_pos] == 'E')) {
+        ++end_pos;
+        if (end_pos < json.size() && (json[end_pos] == '+' || json[end_pos] == '-')) {
+            ++end_pos;
+        }
+        size_t exp_start = end_pos;
+        while (end_pos < json.size() && std::isdigit(static_cast<unsigned char>(json[end_pos]))) {
+            ++end_pos;
+        }
+        if (end_pos == exp_start) {
+            return std::nullopt;
+        }
+    }
+    try {
+        return std::stod(json.substr(p, end_pos - p));
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
 // Extracts a top-level boolean value matching `key` from a JSON object.
 inline std::optional<bool> get_bool(const std::string& json, const std::string& key) {
     auto val_pos = detail::find_top_level_key(json, key);

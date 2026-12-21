@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <iostream>
@@ -72,6 +73,7 @@ struct HttpResponse {
     std::string body;
     std::string error;
     bool transport_failed = false;
+    double retry_after_sec = 0.0;
 };
 
 class DiscordTlsPool {
@@ -334,6 +336,38 @@ HttpResponse discord_request_on_connect(
         }
     }
 
+    if (resp.status == 429) {
+        double retry_sec = json::get_double(resp.body, "retry_after").value_or(0.0);
+        if (retry_sec <= 0.0) {
+            auto query_header_double = [&](DWORD info_level, LPCWSTR name) -> double {
+                wchar_t hbuf[64]{};
+                DWORD hsize = sizeof(hbuf);
+                if (WinHttpQueryHeaders(
+                        request,
+                        info_level,
+                        name,
+                        hbuf,
+                        &hsize,
+                        WINHTTP_NO_HEADER_INDEX)) {
+                    try {
+                        return std::stod(std::wstring(hbuf));
+                    } catch (...) {
+                        return 0.0;
+                    }
+                }
+                return 0.0;
+            };
+            retry_sec = query_header_double(WINHTTP_QUERY_CUSTOM, L"X-RateLimit-Reset-After");
+            if (retry_sec <= 0.0) {
+                retry_sec = query_header_double(WINHTTP_QUERY_RETRY_AFTER, WINHTTP_HEADER_NAME_BY_INDEX);
+            }
+        }
+        if (retry_sec <= 0.0) {
+            retry_sec = 1.0;
+        }
+        resp.retry_after_sec = retry_sec;
+    }
+
     return resp;
 }
 
@@ -342,39 +376,61 @@ HttpResponse discord_request(
     const wchar_t* path,
     const std::vector<std::wstring>& headers,
     const std::string& body_utf8) {
-    if (HINTERNET pooled = g_tls_pool.acquire_connect()) {
-        HttpResponse resp;
-        {
-            PooledConnectGuard guard(pooled);
-            resp = discord_request_on_connect(pooled, method, path, headers, body_utf8);
-        }
-        if (!resp.transport_failed) {
-            return resp;
-        }
-        // Retry once on a fresh ephemeral connection in case a reused keep-alive socket went stale.
-    }
-
+    constexpr int kMaxAttempts = 4;
     HttpResponse resp;
-    ScopedHInternet session(WinHttpOpen(
-        kDiscordUserAgent,
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-        WINHTTP_NO_PROXY_NAME,
-        WINHTTP_NO_PROXY_BYPASS,
-        0));
-    if (!session) {
-        resp.error = "WinHttpOpen failed (" + std::to_string(GetLastError()) + ")";
+
+    for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+        bool used_pooled = false;
+        if (HINTERNET pooled = g_tls_pool.acquire_connect()) {
+            used_pooled = true;
+            {
+                PooledConnectGuard guard(pooled);
+                resp = discord_request_on_connect(pooled, method, path, headers, body_utf8);
+            }
+        }
+
+        if (!used_pooled || resp.transport_failed) {
+            // Either no pooled connection is active, or a reused keep-alive socket went stale.
+            resp = HttpResponse{};
+            ScopedHInternet session(WinHttpOpen(
+                kDiscordUserAgent,
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                WINHTTP_NO_PROXY_NAME,
+                WINHTTP_NO_PROXY_BYPASS,
+                0));
+            if (!session) {
+                resp.error = "WinHttpOpen failed (" + std::to_string(GetLastError()) + ")";
+                return resp;
+            }
+
+            WinHttpSetTimeouts(session, 10000, 10000, 10000, 15000);
+
+            ScopedHInternet connect(WinHttpConnect(session, L"discord.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
+            if (!connect) {
+                resp.error = "WinHttpConnect failed (" + std::to_string(GetLastError()) + ")";
+                return resp;
+            }
+
+            resp = discord_request_on_connect(connect, method, path, headers, body_utf8);
+        }
+
+        if (resp.status == 429 && attempt + 1 < kMaxAttempts) {
+            double wait_s = (resp.retry_after_sec > 0.0) ? resp.retry_after_sec : 1.0;
+            if (wait_s < 0.25) {
+                wait_s = 0.25;
+            }
+            if (wait_s > 15.0) {
+                wait_s = 15.0;
+            }
+            const auto wait_ms = static_cast<long long>(std::ceil((wait_s + 0.05) * 1000.0));
+            std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms));
+            continue;
+        }
+
         return resp;
     }
 
-    WinHttpSetTimeouts(session, 10000, 10000, 10000, 15000);
-
-    ScopedHInternet connect(WinHttpConnect(session, L"discord.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
-    if (!connect) {
-        resp.error = "WinHttpConnect failed (" + std::to_string(GetLastError()) + ")";
-        return resp;
-    }
-
-    return discord_request_on_connect(connect, method, path, headers, body_utf8);
+    return resp;
 }
 
 } // namespace
@@ -703,16 +759,16 @@ MessageRenderData fetch_message_data(
     return out;
 }
 
-std::vector<std::string> fetch_reaction_users(
+ReactionUsersResult fetch_reaction_users(
     const std::string& bot_token,
     const std::string& channel_id,
     const std::string& message_id,
     const std::string& emoji_id,
     const std::string& emoji_name) {
-    std::vector<std::string> users;
+    ReactionUsersResult out;
     if (bot_token.empty() || channel_id.empty() || message_id.empty() ||
         (emoji_id.empty() && emoji_name.empty())) {
-        return users;
+        return out;
     }
 
     const std::string emoji_param = emoji_id.empty()
@@ -728,7 +784,11 @@ std::vector<std::string> fetch_reaction_users(
     HttpResponse users_resp =
         discord_request(L"GET", utf8_to_wide(rx_path).c_str(), headers, "");
     if (!users_resp.error.empty() || users_resp.status != 200) {
-        return users;
+        std::cerr << "Failed to fetch reaction users for message " << message_id
+                  << " emoji " << (emoji_id.empty() ? emoji_name : (emoji_name + ":" + emoji_id))
+                  << " (HTTP " << users_resp.status << ")"
+                  << (users_resp.error.empty() ? "" : (": " + users_resp.error)) << "\n";
+        return out;
     }
 
     for (const auto& uobj : json::split_object_array(users_resp.body)) {
@@ -736,10 +796,11 @@ std::vector<std::string> fetch_reaction_users(
         std::string uname = json::get_string(uobj, "username").value_or("");
         std::string display = !gname.empty() ? gname : uname;
         if (!display.empty()) {
-            users.push_back(std::move(display));
+            out.users.push_back(std::move(display));
         }
     }
-    return users;
+    out.ok = true;
+    return out;
 }
 
 std::vector<RoleInfo> fetch_guild_roles(

@@ -103,8 +103,13 @@ MessageRenderData fetch_message_data(
     const std::string& channel_id,
     const std::string& message_id);
 
+struct ReactionUsersResult {
+    bool ok = false;
+    std::vector<std::string> users;
+};
+
 // Fetches up to 100 user display names who reacted with a specific emoji on a message.
-std::vector<std::string> fetch_reaction_users(
+ReactionUsersResult fetch_reaction_users(
     const std::string& bot_token,
     const std::string& channel_id,
     const std::string& message_id,

@@ -604,15 +604,20 @@ void HttpServer::handle_reaction_users_get(
         return;
     }
 
-    const auto users = fetch_reaction_users(
+    const ReactionUsersResult res = fetch_reaction_users(
         config_.bot_token, channel_id, message_id, emoji_id, emoji_name);
+    if (!res.ok) {
+        send_response(sock, 502, "Bad Gateway", "application/json",
+                      "{\"ok\":false,\"error\":\"Failed to load reaction users from Discord.\"}");
+        return;
+    }
     std::ostringstream out;
     out << "{\"ok\":true,\"users\":[";
-    for (size_t i = 0; i < users.size(); ++i) {
+    for (size_t i = 0; i < res.users.size(); ++i) {
         if (i > 0) {
             out << ",";
         }
-        out << "\"" << json::escape(users[i]) << "\"";
+        out << "\"" << json::escape(res.users[i]) << "\"";
     }
     out << "]}";
     send_response(sock, 200, "OK", "application/json", out.str());
