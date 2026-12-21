@@ -8,8 +8,14 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <iostream>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -65,33 +71,210 @@ struct HttpResponse {
     int status = 0;
     std::string body;
     std::string error;
+    bool transport_failed = false;
 };
 
-HttpResponse discord_request(
+class DiscordTlsPool {
+public:
+    ~DiscordTlsPool() {
+        shutdown();
+    }
+
+    void touch(const std::string& lease_id, int ttl_seconds) {
+        if (lease_id.empty()) {
+            return;
+        }
+        if (ttl_seconds < 5) {
+            ttl_seconds = 5;
+        }
+        if (ttl_seconds > 300) {
+            ttl_seconds = 300;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (shutting_down_) {
+            return;
+        }
+
+        prune_expired_locked(now);
+        while (leases_.size() >= 256 && leases_.find(lease_id) == leases_.end()) {
+            auto oldest = std::min_element(
+                leases_.begin(),
+                leases_.end(),
+                [](const auto& a, const auto& b) {
+                    return a.second < b.second;
+                });
+            if (oldest != leases_.end()) {
+                leases_.erase(oldest);
+            } else {
+                break;
+            }
+        }
+
+        leases_[lease_id] = now + std::chrono::seconds(ttl_seconds);
+        ensure_open_locked();
+        if (!reaper_.joinable()) {
+            reaper_ = std::thread(&DiscordTlsPool::reaper_loop, this);
+        }
+        cv_.notify_all();
+    }
+
+    void release(const std::string& lease_id) {
+        if (lease_id.empty()) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        leases_.erase(lease_id);
+        if (leases_.empty() && in_flight_ == 0) {
+            close_handles_locked();
+        }
+        cv_.notify_all();
+    }
+
+    HINTERNET acquire_connect() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (shutting_down_ || leases_.empty() || !connect_) {
+            return nullptr;
+        }
+        ++in_flight_;
+        return connect_;
+    }
+
+    void release_connect() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (in_flight_ > 0) {
+            --in_flight_;
+        }
+        if (in_flight_ == 0 && (leases_.empty() || shutting_down_)) {
+            close_handles_locked();
+        }
+    }
+
+    void shutdown() {
+        std::thread to_join;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            shutting_down_ = true;
+            leases_.clear();
+            if (reaper_.joinable()) {
+                to_join = std::move(reaper_);
+            }
+            cv_.notify_all();
+        }
+        if (to_join.joinable()) {
+            to_join.join();
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (in_flight_ == 0) {
+            close_handles_locked();
+        }
+    }
+
+private:
+    void ensure_open_locked() {
+        if (session_ && connect_) {
+            return;
+        }
+        close_handles_locked();
+        HINTERNET sess = WinHttpOpen(
+            kDiscordUserAgent,
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            WINHTTP_NO_PROXY_NAME,
+            WINHTTP_NO_PROXY_BYPASS,
+            0);
+        if (!sess) {
+            return;
+        }
+        WinHttpSetTimeouts(sess, 10000, 10000, 10000, 15000);
+        DWORD max_conns = 8;
+        WinHttpSetOption(sess, WINHTTP_OPTION_MAX_CONNS_PER_SERVER, &max_conns, sizeof(max_conns));
+
+        HINTERNET conn = WinHttpConnect(sess, L"discord.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+        if (!conn) {
+            WinHttpCloseHandle(sess);
+            return;
+        }
+        session_ = sess;
+        connect_ = conn;
+    }
+
+    void close_handles_locked() {
+        if (connect_) {
+            WinHttpCloseHandle(connect_);
+            connect_ = nullptr;
+        }
+        if (session_) {
+            WinHttpCloseHandle(session_);
+            session_ = nullptr;
+        }
+    }
+
+    void prune_expired_locked(std::chrono::steady_clock::time_point now) {
+        for (auto it = leases_.begin(); it != leases_.end();) {
+            if (now >= it->second) {
+                it = leases_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void reaper_loop() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        while (!shutting_down_) {
+            if (leases_.empty()) {
+                cv_.wait(lock, [this]() { return shutting_down_ || !leases_.empty(); });
+                continue;
+            }
+            auto next_exp = leases_.begin()->second;
+            for (const auto& [id, exp] : leases_) {
+                if (exp < next_exp) {
+                    next_exp = exp;
+                }
+            }
+            cv_.wait_until(lock, next_exp);
+            if (shutting_down_) {
+                break;
+            }
+            prune_expired_locked(std::chrono::steady_clock::now());
+            if (leases_.empty() && in_flight_ == 0) {
+                close_handles_locked();
+            }
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    HINTERNET session_ = nullptr;
+    HINTERNET connect_ = nullptr;
+    int in_flight_ = 0;
+    bool shutting_down_ = false;
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point> leases_;
+    std::thread reaper_;
+};
+
+DiscordTlsPool g_tls_pool;
+
+struct PooledConnectGuard {
+    HINTERNET handle = nullptr;
+    explicit PooledConnectGuard(HINTERNET h) : handle(h) {}
+    ~PooledConnectGuard() {
+        if (handle) {
+            g_tls_pool.release_connect();
+        }
+    }
+    PooledConnectGuard(const PooledConnectGuard&) = delete;
+    PooledConnectGuard& operator=(const PooledConnectGuard&) = delete;
+};
+
+HttpResponse discord_request_on_connect(
+    HINTERNET connect,
     const wchar_t* method,
     const wchar_t* path,
     const std::vector<std::wstring>& headers,
     const std::string& body_utf8) {
     HttpResponse resp;
-
-    ScopedHInternet session(WinHttpOpen(
-        kDiscordUserAgent,
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-        WINHTTP_NO_PROXY_NAME,
-        WINHTTP_NO_PROXY_BYPASS,
-        0));
-    if (!session) {
-        resp.error = "WinHttpOpen failed (" + std::to_string(GetLastError()) + ")";
-        return resp;
-    }
-
-    WinHttpSetTimeouts(session, 10000, 10000, 10000, 15000);
-
-    ScopedHInternet connect(WinHttpConnect(session, L"discord.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
-    if (!connect) {
-        resp.error = "WinHttpConnect failed (" + std::to_string(GetLastError()) + ")";
-        return resp;
-    }
 
     ScopedHInternet request(WinHttpOpenRequest(
         connect,
@@ -103,6 +286,7 @@ HttpResponse discord_request(
         WINHTTP_FLAG_SECURE));
     if (!request) {
         resp.error = "WinHttpOpenRequest failed (" + std::to_string(GetLastError()) + ")";
+        resp.transport_failed = true;
         return resp;
     }
 
@@ -123,6 +307,7 @@ HttpResponse discord_request(
     if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, body_ptr, body_len, body_len, 0) ||
         !WinHttpReceiveResponse(request, nullptr)) {
         resp.error = "Discord API request failed (" + std::to_string(GetLastError()) + ")";
+        resp.transport_failed = true;
         return resp;
     }
 
@@ -152,7 +337,59 @@ HttpResponse discord_request(
     return resp;
 }
 
+HttpResponse discord_request(
+    const wchar_t* method,
+    const wchar_t* path,
+    const std::vector<std::wstring>& headers,
+    const std::string& body_utf8) {
+    if (HINTERNET pooled = g_tls_pool.acquire_connect()) {
+        HttpResponse resp;
+        {
+            PooledConnectGuard guard(pooled);
+            resp = discord_request_on_connect(pooled, method, path, headers, body_utf8);
+        }
+        if (!resp.transport_failed) {
+            return resp;
+        }
+        // Retry once on a fresh ephemeral connection in case a reused keep-alive socket went stale.
+    }
+
+    HttpResponse resp;
+    ScopedHInternet session(WinHttpOpen(
+        kDiscordUserAgent,
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0));
+    if (!session) {
+        resp.error = "WinHttpOpen failed (" + std::to_string(GetLastError()) + ")";
+        return resp;
+    }
+
+    WinHttpSetTimeouts(session, 10000, 10000, 10000, 15000);
+
+    ScopedHInternet connect(WinHttpConnect(session, L"discord.com", INTERNET_DEFAULT_HTTPS_PORT, 0));
+    if (!connect) {
+        resp.error = "WinHttpConnect failed (" + std::to_string(GetLastError()) + ")";
+        return resp;
+    }
+
+    return discord_request_on_connect(connect, method, path, headers, body_utf8);
+}
+
 } // namespace
+
+void touch_settings_tls_lease(const std::string& lease_id, int ttl_seconds) {
+    g_tls_pool.touch(lease_id, ttl_seconds);
+}
+
+void release_settings_tls_lease(const std::string& lease_id) {
+    g_tls_pool.release(lease_id);
+}
+
+void shutdown_discord_api() {
+    g_tls_pool.shutdown();
+}
 
 BotStatusData fetch_bot_status(const std::string& bot_token) {
     BotStatusData out;
@@ -443,25 +680,8 @@ MessageRenderData fetch_message_data(
         }
     }
 
-    auto url_encode_segment = [](const std::string& value) -> std::string {
-        std::string encoded;
-        encoded.reserve(value.size() * 3);
-        for (unsigned char c : value) {
-            if ((c >= 'A' && c <= 'Z') ||
-                (c >= 'a' && c <= 'z') ||
-                (c >= '0' && c <= '9') ||
-                c == '-' || c == '_' || c == '.' || c == '~') {
-                encoded += static_cast<char>(c);
-            } else {
-                char hex[4];
-                std::snprintf(hex, sizeof(hex), "%%%02X", c);
-                encoded += hex;
-            }
-        }
-        return encoded;
-    };
-
     // Extract "reactions" array: [{ "count": 1, "emoji": { "id": "...", "name": "...", "animated": false } }, ...]
+    // User lists are lazy-loaded separately via fetch_reaction_users().
     if (const std::string reactions_json = extract_array("reactions"); !reactions_json.empty()) {
         for (const auto& robj : json::split_object_array(reactions_json)) {
             ReactionRef rx;
@@ -474,24 +694,6 @@ MessageRenderData fetch_message_data(
                 rx.animated = json::get_bool(*emoji_obj, "animated").value_or(false);
             }
             if (!rx.emoji_name.empty() || !rx.emoji_id.empty()) {
-                const std::string emoji_param = rx.emoji_id.empty()
-                    ? url_encode_segment(rx.emoji_name)
-                    : url_encode_segment(rx.emoji_name + ":" + rx.emoji_id);
-                const std::string rx_path =
-                    "/api/v10/channels/" + channel_id + "/messages/" + message_id +
-                    "/reactions/" + emoji_param + "?limit=100";
-                HttpResponse users_resp =
-                    discord_request(L"GET", utf8_to_wide(rx_path).c_str(), headers, "");
-                if (users_resp.error.empty() && users_resp.status == 200) {
-                    for (const auto& uobj : json::split_object_array(users_resp.body)) {
-                        std::string gname = json::get_string(uobj, "global_name").value_or("");
-                        std::string uname = json::get_string(uobj, "username").value_or("");
-                        std::string display = !gname.empty() ? gname : uname;
-                        if (!display.empty()) {
-                            rx.users.push_back(std::move(display));
-                        }
-                    }
-                }
                 out.reactions.push_back(std::move(rx));
             }
         }
@@ -499,6 +701,45 @@ MessageRenderData fetch_message_data(
 
     out.ok = true;
     return out;
+}
+
+std::vector<std::string> fetch_reaction_users(
+    const std::string& bot_token,
+    const std::string& channel_id,
+    const std::string& message_id,
+    const std::string& emoji_id,
+    const std::string& emoji_name) {
+    std::vector<std::string> users;
+    if (bot_token.empty() || channel_id.empty() || message_id.empty() ||
+        (emoji_id.empty() && emoji_name.empty())) {
+        return users;
+    }
+
+    const std::string emoji_param = emoji_id.empty()
+        ? http::url_encode(emoji_name)
+        : http::url_encode(emoji_name + ":" + emoji_id);
+    const std::string rx_path =
+        "/api/v10/channels/" + channel_id + "/messages/" + message_id +
+        "/reactions/" + emoji_param + "?limit=100";
+    const std::vector<std::wstring> headers = {
+        L"Authorization: Bot " + utf8_to_wide(bot_token)
+    };
+
+    HttpResponse users_resp =
+        discord_request(L"GET", utf8_to_wide(rx_path).c_str(), headers, "");
+    if (!users_resp.error.empty() || users_resp.status != 200) {
+        return users;
+    }
+
+    for (const auto& uobj : json::split_object_array(users_resp.body)) {
+        std::string gname = json::get_string(uobj, "global_name").value_or("");
+        std::string uname = json::get_string(uobj, "username").value_or("");
+        std::string display = !gname.empty() ? gname : uname;
+        if (!display.empty()) {
+            users.push_back(std::move(display));
+        }
+    }
+    return users;
 }
 
 std::vector<RoleInfo> fetch_guild_roles(

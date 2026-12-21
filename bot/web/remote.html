@@ -539,6 +539,74 @@
     let cachedGuilds = [];
     let currentGuildId = null;
     let currentUser = null;
+    let settingsLeaseId = null;
+    let tlsKeepaliveTimer = null;
+
+    function createLeaseId() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+      }
+      return 'lease-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+    }
+
+    function sendTlsLeaseAction(leaseId, action, useBeacon) {
+      if (!leaseId) {
+        return;
+      }
+      const payload = JSON.stringify({ lease_id: leaseId, action });
+      if (useBeacon && navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: 'application/json' });
+        navigator.sendBeacon('/api/tls-keepalive', blob);
+        return;
+      }
+      fetch('/api/tls-keepalive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true
+      }).catch(() => {});
+    }
+
+    function stopSettingsTlsLease(useBeacon = false) {
+      if (tlsKeepaliveTimer !== null) {
+        clearInterval(tlsKeepaliveTimer);
+        tlsKeepaliveTimer = null;
+      }
+      if (settingsLeaseId) {
+        const id = settingsLeaseId;
+        settingsLeaseId = null;
+        sendTlsLeaseAction(id, 'release', useBeacon);
+      }
+    }
+
+    function startSettingsTlsLease() {
+      stopSettingsTlsLease(false);
+      settingsLeaseId = createLeaseId();
+      const activeId = settingsLeaseId;
+      tlsKeepaliveTimer = setInterval(() => {
+        if (settingsLeaseId === activeId) {
+          sendTlsLeaseAction(activeId, 'keepalive', false);
+        }
+      }, 20000);
+      return activeId;
+    }
+
+    async function runWithConcurrency(tasks, limit) {
+      let nextIdx = 0;
+      const workerCount = Math.min(limit, tasks.length);
+      const workers = [];
+      for (let i = 0; i < workerCount; i++) {
+        workers.push((async () => {
+          while (nextIdx < tasks.length) {
+            const idx = nextIdx++;
+            await tasks[idx]();
+          }
+        })());
+      }
+      await Promise.all(workers);
+    }
+
+    window.addEventListener('pagehide', () => stopSettingsTlsLease(true));
 
     function initials(name) {
       return (name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
@@ -570,6 +638,7 @@
         logoutBtn.className = 'auth-btn';
         logoutBtn.textContent = 'Logout';
         logoutBtn.addEventListener('click', async () => {
+          stopSettingsTlsLease(false);
           try {
             await fetch('/auth/logout', { method: 'POST' });
           } catch (_) {}
@@ -594,6 +663,7 @@
     }
 
     function renderLoginPage(errorMessage) {
+      stopSettingsTlsLease(false);
       currentGuildId = null;
       document.getElementById('serversPage').style.display = 'none';
       document.getElementById('settingsPage').style.display = 'none';
@@ -611,6 +681,7 @@
     }
 
     function renderServersPage() {
+      stopSettingsTlsLease(false);
       if (!currentUser) {
         renderLoginPage();
         return;
@@ -677,6 +748,7 @@
       }
 
       currentGuildId = guildId;
+      const leaseId = startSettingsTlsLease();
       document.getElementById('loginPage').style.display = 'none';
       document.getElementById('serversPage').style.display = 'none';
       document.getElementById('settingsPage').style.display = 'block';
@@ -695,7 +767,9 @@
       const listEl = document.getElementById('reactionMessagesList');
       listEl.innerHTML = '<div class="muted">Loading...</div>';
 
-      const res = await fetch(`/api/guilds/${encodeURIComponent(guildId)}/settings`);
+      const res = await fetch(
+        `/api/guilds/${encodeURIComponent(guildId)}/settings?lease=${encodeURIComponent(leaseId)}`
+      );
       if (res.status === 401) {
         currentUser = null;
         cachedGuilds = [];
@@ -750,6 +824,7 @@
 
           const rxList = document.createElement('div');
           rxList.className = 'rx-list';
+          const rxUserLoaders = [];
           if (reactions.length === 0) {
             const none = document.createElement('div');
             none.className = 'rx-empty';
@@ -937,20 +1012,74 @@
 
               const tooltip = document.createElement('div');
               tooltip.className = 'rx-users-tooltip';
-              const users = rx.users || [];
-              if (users.length === 0) {
-                const emptyUser = document.createElement('div');
-                emptyUser.className = 'rx-user-empty';
-                emptyUser.textContent = 'No users found';
-                tooltip.appendChild(emptyUser);
-              } else {
-                users.forEach(uname => {
-                  const uEl = document.createElement('div');
-                  uEl.className = 'rx-user-entry';
-                  uEl.textContent = uname;
-                  tooltip.appendChild(uEl);
-                });
+              const initMsg = document.createElement('div');
+              initMsg.className = 'rx-user-empty';
+              initMsg.textContent = 'Hover or expand to load...';
+              tooltip.appendChild(initMsg);
+
+              let usersLoadState = 'idle';
+              async function loadReactionUsers() {
+                if (usersLoadState !== 'idle') {
+                  return;
+                }
+                usersLoadState = 'loading';
+                tooltip.innerHTML = '';
+                const loadingEl = document.createElement('div');
+                loadingEl.className = 'rx-user-empty';
+                loadingEl.textContent = 'Loading...';
+                tooltip.appendChild(loadingEl);
+
+                try {
+                  const rxRes = await fetch(
+                    `/api/guilds/${encodeURIComponent(guildId)}/reaction-users` +
+                    `?message_id=${encodeURIComponent(msg.id)}` +
+                    `&emoji_id=${encodeURIComponent(rx.id || '')}` +
+                    `&emoji_name=${encodeURIComponent(rx.name || '')}` +
+                    `&lease=${encodeURIComponent(leaseId)}`
+                  );
+                  if (rxRes.status === 401) {
+                    currentUser = null;
+                    cachedGuilds = [];
+                    renderAuthHeader();
+                    renderLoginPage('Please log in with Discord to continue.');
+                    return;
+                  }
+                  if (!rxRes.ok) {
+                    throw new Error('HTTP ' + rxRes.status);
+                  }
+                  const rxData = await rxRes.json();
+                  const users = (rxData && Array.isArray(rxData.users)) ? rxData.users : [];
+                  tooltip.innerHTML = '';
+                  if (users.length === 0) {
+                    const emptyUser = document.createElement('div');
+                    emptyUser.className = 'rx-user-empty';
+                    emptyUser.textContent = 'No users found';
+                    tooltip.appendChild(emptyUser);
+                  } else {
+                    users.forEach(uname => {
+                      const uEl = document.createElement('div');
+                      uEl.className = 'rx-user-entry';
+                      uEl.textContent = uname;
+                      tooltip.appendChild(uEl);
+                    });
+                  }
+                  usersLoadState = 'loaded';
+                } catch (_) {
+                  usersLoadState = 'idle';
+                  tooltip.innerHTML = '';
+                  const failEl = document.createElement('div');
+                  failEl.className = 'rx-user-empty';
+                  failEl.textContent = 'Failed to load';
+                  tooltip.appendChild(failEl);
+                }
               }
+
+              rxUserLoaders.push(loadReactionUsers);
+              countWrap.addEventListener('mouseenter', () => {
+                if (usersLoadState === 'idle') {
+                  loadReactionUsers();
+                }
+              });
 
               countWrap.appendChild(colCount);
               countWrap.appendChild(tooltip);
@@ -962,6 +1091,12 @@
               rxList.appendChild(rxRow);
             });
           }
+
+          rxDetails.addEventListener('toggle', () => {
+            if (rxDetails.open && rxUserLoaders.length > 0) {
+              runWithConcurrency(rxUserLoaders, 4);
+            }
+          });
 
           rxDetails.appendChild(rxList);
           row.appendChild(rxDetails);

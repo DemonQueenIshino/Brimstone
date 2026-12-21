@@ -71,6 +71,10 @@ private:
     std::optional<AuthenticatedRemoteUser> authenticate_remote_session(
         const std::unordered_map<std::string, std::string>& cookies);
     void handle_guild_settings_get(uintptr_t sock, const std::string& guild_id);
+    void handle_reaction_users_get(
+        uintptr_t sock,
+        const std::string& guild_id,
+        const std::unordered_map<std::string, std::string>& query_params);
     void handle_reaction_role_post(
         uintptr_t sock,
         const std::string& guild_id,

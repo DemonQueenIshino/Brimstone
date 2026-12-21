@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <sstream>
 #include <thread>
@@ -397,8 +398,94 @@ std::optional<HttpServer::AuthenticatedRemoteUser> HttpServer::authenticate_remo
 void HttpServer::handle_guild_settings_get(uintptr_t sock_val, const std::string& guild_id) {
     SOCKET sock = static_cast<SOCKET>(sock_val);
     GuildSettings gs = settings_.get(guild_id);
-    const auto roles = fetch_guild_roles(config_.bot_token, guild_id);
-    const auto channels = fetch_guild_channels(config_.bot_token, guild_id);
+
+    auto roles_fut = std::async(std::launch::async, [this, guild_id]() {
+        return fetch_guild_roles(config_.bot_token, guild_id);
+    });
+    auto channels_fut = std::async(std::launch::async, [this, guild_id]() {
+        return fetch_guild_channels(config_.bot_token, guild_id);
+    });
+
+    const size_t msg_count = gs.reaction_messages.size();
+    std::vector<std::string> resolved_channels(msg_count);
+    std::vector<MessageRenderData> message_data(msg_count);
+    for (size_t i = 0; i < msg_count; ++i) {
+        resolved_channels[i] = gs.reaction_messages[i].channel_id;
+    }
+
+    // First pass: fetch messages that already have a persisted channel_id in parallel batches of 4.
+    constexpr size_t kBatchSize = 4;
+    std::vector<size_t> known_indices;
+    known_indices.reserve(msg_count);
+    for (size_t i = 0; i < msg_count; ++i) {
+        if (!resolved_channels[i].empty()) {
+            known_indices.push_back(i);
+        }
+    }
+    for (size_t base = 0; base < known_indices.size(); base += kBatchSize) {
+        const size_t end = std::min(base + kBatchSize, known_indices.size());
+        std::vector<std::future<MessageRenderData>> futs;
+        futs.reserve(end - base);
+        for (size_t j = base; j < end; ++j) {
+            const size_t idx = known_indices[j];
+            const std::string ch_id = resolved_channels[idx];
+            const std::string msg_id = gs.reaction_messages[idx].id;
+            futs.push_back(std::async(std::launch::async, [this, ch_id, msg_id]() {
+                return fetch_message_data(config_.bot_token, ch_id, msg_id);
+            }));
+        }
+        for (size_t j = base; j < end; ++j) {
+            message_data[known_indices[j]] = futs[j - base].get();
+        }
+    }
+
+    const auto roles = roles_fut.get();
+    const auto channels = channels_fut.get();
+
+    // Second pass: probe text/announcement/thread channels in parallel batches of 4
+    // for any message missing or having an outdated channel_id.
+    for (size_t i = 0; i < msg_count; ++i) {
+        if (message_data[i].ok) {
+            continue;
+        }
+        const std::string& msg_id = gs.reaction_messages[i].id;
+        const std::string& skip_ch = resolved_channels[i];
+        std::vector<std::string> candidate_channels;
+        for (const auto& ch : channels) {
+            if (ch.type != 0 && ch.type != 5 && ch.type != 10 && ch.type != 11 && ch.type != 12) {
+                continue;
+            }
+            if (ch.id == skip_ch) {
+                continue;
+            }
+            candidate_channels.push_back(ch.id);
+        }
+
+        for (size_t base = 0; base < candidate_channels.size(); base += kBatchSize) {
+            const size_t end = std::min(base + kBatchSize, candidate_channels.size());
+            std::vector<std::future<MessageRenderData>> futs;
+            futs.reserve(end - base);
+            for (size_t j = base; j < end; ++j) {
+                const std::string ch_id = candidate_channels[j];
+                futs.push_back(std::async(std::launch::async, [this, ch_id, msg_id]() {
+                    return fetch_message_data(config_.bot_token, ch_id, msg_id);
+                }));
+            }
+            bool found = false;
+            for (size_t j = base; j < end; ++j) {
+                MessageRenderData probe = futs[j - base].get();
+                if (!found && probe.ok) {
+                    message_data[i] = std::move(probe);
+                    resolved_channels[i] = candidate_channels[j];
+                    settings_.set_message_channel(guild_id, msg_id, candidate_channels[j]);
+                    found = true;
+                }
+            }
+            if (found) {
+                break;
+            }
+        }
+    }
 
     auto format_hex_color = [](unsigned int color) -> std::string {
         if (color == 0) {
@@ -431,33 +518,13 @@ void HttpServer::handle_guild_settings_get(uintptr_t sock_val, const std::string
         out << "\"" << json::escape(ch.id) << "\":\"" << json::escape(ch.name) << "\"";
     }
     out << "},\"reaction_messages\":[";
-    for (size_t i = 0; i < gs.reaction_messages.size(); ++i) {
+    for (size_t i = 0; i < msg_count; ++i) {
         if (i > 0) {
             out << ",";
         }
         const auto& rm = gs.reaction_messages[i];
-        std::string resolved_channel = rm.channel_id;
-        MessageRenderData md;
-        if (!resolved_channel.empty()) {
-            md = fetch_message_data(config_.bot_token, resolved_channel, rm.id);
-        }
-        if (!md.ok) {
-            for (const auto& ch : channels) {
-                if (ch.type != 0 && ch.type != 5 && ch.type != 10 && ch.type != 11 && ch.type != 12) {
-                    continue;
-                }
-                if (ch.id == resolved_channel) {
-                    continue;
-                }
-                MessageRenderData probe = fetch_message_data(config_.bot_token, ch.id, rm.id);
-                if (probe.ok) {
-                    md = std::move(probe);
-                    resolved_channel = ch.id;
-                    settings_.set_message_channel(guild_id, rm.id, ch.id);
-                    break;
-                }
-            }
-        }
+        const auto& resolved_channel = resolved_channels[i];
+        const auto& md = message_data[i];
         out << "{"
             << "\"id\":\"" << json::escape(rm.id) << "\","
             << "\"channel_id\":\"" << json::escape(resolved_channel) << "\","
@@ -488,16 +555,64 @@ void HttpServer::handle_guild_settings_get(uintptr_t sock_val, const std::string
                 << "\"role_id\":\"" << json::escape(tied_role_id) << "\","
                 << "\"animated\":" << (rx.animated ? "true" : "false") << ","
                 << "\"count\":" << rx.count << ","
-                << "\"users\":[";
-            for (size_t k = 0; k < rx.users.size(); ++k) {
-                if (k > 0) {
-                    out << ",";
-                }
-                out << "\"" << json::escape(rx.users[k]) << "\"";
-            }
-            out << "]}";
+                << "\"users_loaded\":false,"
+                << "\"users\":[]"
+                << "}";
         }
         out << "]}";
+    }
+    out << "]}";
+    send_response(sock, 200, "OK", "application/json", out.str());
+}
+
+void HttpServer::handle_reaction_users_get(
+    uintptr_t sock_val,
+    const std::string& guild_id,
+    const std::unordered_map<std::string, std::string>& query_params) {
+    SOCKET sock = static_cast<SOCKET>(sock_val);
+    auto get_param = [&](const std::string& key) -> std::string {
+        auto it = query_params.find(key);
+        return (it != query_params.end()) ? it->second : std::string{};
+    };
+
+    const std::string message_id = get_param("message_id");
+    const std::string emoji_id = get_param("emoji_id");
+    const std::string emoji_name = get_param("emoji_name");
+    if (message_id.empty() || (emoji_id.empty() && emoji_name.empty())) {
+        send_response(sock, 400, "Bad Request", "application/json",
+                      "{\"error\":\"message_id and emoji_id or emoji_name are required.\"}");
+        return;
+    }
+
+    GuildSettings gs = settings_.get(guild_id);
+    std::string channel_id;
+    bool found_message = false;
+    for (const auto& rm : gs.reaction_messages) {
+        if (rm.id == message_id) {
+            channel_id = rm.channel_id;
+            found_message = true;
+            break;
+        }
+    }
+    if (!found_message) {
+        send_response(sock, 404, "Not Found", "application/json",
+                      "{\"error\":\"Reaction message not found for this server.\"}");
+        return;
+    }
+    if (channel_id.empty()) {
+        send_response(sock, 200, "OK", "application/json", "{\"ok\":true,\"users\":[]}");
+        return;
+    }
+
+    const auto users = fetch_reaction_users(
+        config_.bot_token, channel_id, message_id, emoji_id, emoji_name);
+    std::ostringstream out;
+    out << "{\"ok\":true,\"users\":[";
+    for (size_t i = 0; i < users.size(); ++i) {
+        if (i > 0) {
+            out << ",";
+        }
+        out << "\"" << json::escape(users[i]) << "\"";
     }
     out << "]}";
     send_response(sock, 200, "OK", "application/json", out.str());
@@ -980,7 +1095,78 @@ void HttpServer::handle_client(uintptr_t client_sock_val) {
                     return;
                 }
             }
+            if (auto lit = query_params.find("lease"); lit != query_params.end() && !lit->second.empty()) {
+                touch_settings_tls_lease(lit->second, 45);
+            }
             handle_guild_settings_get(static_cast<uintptr_t>(sock), guild_id);
+        } else {
+            send_response(sock, 405, "Method Not Allowed", "application/json", "{\"error\":\"Method not allowed.\"}");
+        }
+    } else if (path.rfind("/api/guilds/", 0) == 0 && path.size() > 27 &&
+               path.compare(path.size() - 15, 15, "/reaction-users") == 0) {
+        const std::string guild_id = path.substr(12, path.size() - 12 - 15);
+        if (guild_id.empty() || guild_id.find('/') != std::string::npos) {
+            send_response(sock, 404, "Not Found", "application/json", "{\"error\":\"Not Found.\"}");
+        } else if (method == "GET") {
+            if (mode_ == HttpServerMode::Remote) {
+                auto auth = authenticate_remote_session(cookies);
+                if (!auth) {
+                    send_response(sock, 401, "Unauthorized", "application/json",
+                                  "{\"error\":\"Authentication required.\",\"authenticated\":false}");
+                    closesocket(sock);
+                    return;
+                }
+                if (auth->admin_guild_ids.count(guild_id) == 0) {
+                    send_response(sock, 403, "Forbidden", "application/json",
+                                  "{\"error\":\"You do not have Administrator access to this server.\"}");
+                    closesocket(sock);
+                    return;
+                }
+                BotStatusData st = get_bot_status_for_request();
+                if (!st.ok) {
+                    send_response(sock, 502, "Bad Gateway", "application/json",
+                                  "{\"error\":\"" + json::escape(st.error_message) + "\"}");
+                    closesocket(sock);
+                    return;
+                }
+                const bool bot_in_guild = std::any_of(st.guilds.begin(), st.guilds.end(), [&](const DiscordGuild& g) {
+                    return g.id == guild_id;
+                });
+                if (!bot_in_guild) {
+                    send_response(sock, 403, "Forbidden", "application/json",
+                                  "{\"error\":\"You do not have Administrator access to this server.\"}");
+                    closesocket(sock);
+                    return;
+                }
+            }
+            if (auto lit = query_params.find("lease"); lit != query_params.end() && !lit->second.empty()) {
+                touch_settings_tls_lease(lit->second, 45);
+            }
+            handle_reaction_users_get(static_cast<uintptr_t>(sock), guild_id, query_params);
+        } else {
+            send_response(sock, 405, "Method Not Allowed", "application/json", "{\"error\":\"Method not allowed.\"}");
+        }
+    } else if (path == "/api/tls-keepalive") {
+        if (method == "POST") {
+            if (mode_ == HttpServerMode::Remote) {
+                auto auth = authenticate_remote_session(cookies);
+                if (!auth) {
+                    send_response(sock, 401, "Unauthorized", "application/json",
+                                  "{\"error\":\"Authentication required.\",\"authenticated\":false}");
+                    closesocket(sock);
+                    return;
+                }
+            }
+            const std::string lease_id = json::get_string(body, "lease_id").value_or("");
+            const std::string action = json::get_string(body, "action").value_or("keepalive");
+            if (!lease_id.empty()) {
+                if (action == "release") {
+                    release_settings_tls_lease(lease_id);
+                } else {
+                    touch_settings_tls_lease(lease_id, 45);
+                }
+            }
+            send_response(sock, 200, "OK", "application/json", "{\"ok\":true}");
         } else {
             send_response(sock, 405, "Method Not Allowed", "application/json", "{\"error\":\"Method not allowed.\"}");
         }

@@ -97,11 +97,25 @@ struct ChannelInfo {
     int type = 0;
 };
 
-// Fetches message content and mentioned user names.
+// Fetches message content, mentioned user names, and reaction metadata (without user lists).
 MessageRenderData fetch_message_data(
     const std::string& bot_token,
     const std::string& channel_id,
     const std::string& message_id);
+
+// Fetches up to 100 user display names who reacted with a specific emoji on a message.
+std::vector<std::string> fetch_reaction_users(
+    const std::string& bot_token,
+    const std::string& channel_id,
+    const std::string& message_id,
+    const std::string& emoji_id,
+    const std::string& emoji_name);
+
+// Keeps a pooled WinHTTP TLS connection to discord.com open while at least one
+// server settings page holds an active lease (auto-expires after ttl_seconds).
+void touch_settings_tls_lease(const std::string& lease_id, int ttl_seconds = 45);
+void release_settings_tls_lease(const std::string& lease_id);
+void shutdown_discord_api();
 
 // Fetches guild roles (id, name, color) via GET /api/v10/guilds/{guild_id}/roles.
 std::vector<RoleInfo> fetch_guild_roles(

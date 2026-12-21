@@ -9,7 +9,7 @@ namespace brimstone::bot {
 
 struct ReactionMessage {
     std::string id;
-    std::string channel_id; // Cached in memory only (not written to INI)
+    std::string channel_id; // Persisted as "Channel-<id>" in guildsettings/<guild_id>.ini
     // Per-message mapping: emoji_key -> role_id
     std::unordered_map<std::string, std::string> role_ties;
 };

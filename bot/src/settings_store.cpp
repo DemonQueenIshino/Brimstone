@@ -129,7 +129,10 @@ void SettingsStore::set_message_channel(
     }
     for (auto& m : it->second.reaction_messages) {
         if (m.id == message_id) {
-            m.channel_id = channel_id;
+            if (m.channel_id != channel_id) {
+                m.channel_id = channel_id;
+                flush_guild_locked(guild_id);
+            }
             return;
         }
     }
@@ -146,8 +149,9 @@ bool SettingsStore::add_reaction_message(
     auto& msgs = map_[guild_id].reaction_messages;
     for (auto& m : msgs) {
         if (m.id == message_id) {
-            if (!channel_id.empty()) {
+            if (!channel_id.empty() && m.channel_id != channel_id) {
                 m.channel_id = channel_id;
+                return flush_guild_locked(guild_id);
             }
             return true;
         }
@@ -224,6 +228,7 @@ std::string SettingsStore::find_reaction_role_tie(
         if (m.id == message_id) {
             if (!channel_id.empty() && m.channel_id.empty()) {
                 m.channel_id = channel_id;
+                flush_guild_locked(guild_id);
             }
             auto tit = m.role_ties.find(emoji_key);
             if (tit != m.role_ties.end()) {
@@ -274,7 +279,7 @@ void SettingsStore::load_guild_file_locked(const std::string& guild_id, const st
         if (!read_first_line) {
             read_first_line = true;
             if (!t.empty() && t != "reaction roles:" &&
-                t.rfind("Message-", 0) != 0 && t.rfind("tie-emoji:", 0) != 0) {
+                t.rfind("Message-", 0) != 0 && t.rfind("Channel-", 0) != 0 && t.rfind("tie-emoji:", 0) != 0) {
                 gs.guild_name = t;
                 continue;
             }
@@ -285,7 +290,8 @@ void SettingsStore::load_guild_file_locked(const std::string& guild_id, const st
         }
 
         // Section header line (e.g. "reaction roles:")
-        if (t.back() == ':' && t.rfind("tie-emoji:", 0) != 0 && t.rfind("Message-", 0) != 0) {
+        if (t.back() == ':' && t.rfind("tie-emoji:", 0) != 0 &&
+            t.rfind("Message-", 0) != 0 && t.rfind("Channel-", 0) != 0) {
             current_section = trim_s(t.substr(0, t.size() - 1));
             current_msg = nullptr;
             continue;
@@ -301,6 +307,11 @@ void SettingsStore::load_guild_file_locked(const std::string& guild_id, const st
                     current_msg = &gs.reaction_messages.back();
                 } else {
                     current_msg = nullptr;
+                }
+            } else if (t.rfind("Channel-", 0) == 0 && current_msg != nullptr) {
+                const std::string ch_id = trim_s(t.substr(8));
+                if (!ch_id.empty()) {
+                    current_msg->channel_id = ch_id;
                 }
             } else if (t.rfind("tie-emoji:", 0) == 0 && current_msg != nullptr) {
                 const size_t role_pos = t.rfind("-role:");
@@ -455,6 +466,9 @@ bool SettingsStore::flush_guild_locked(const std::string& guild_id) {
     for (size_t i = 0; i < gs.reaction_messages.size(); ++i) {
         const auto& m = gs.reaction_messages[i];
         out << "Message-" << m.id << "\n";
+        if (!m.channel_id.empty()) {
+            out << "Channel-" << m.channel_id << "\n";
+        }
         for (const auto& [emoji_key, role_id] : m.role_ties) {
             if (!emoji_key.empty() && !role_id.empty()) {
                 out << "tie-emoji:" << emoji_key << "-role:" << role_id << "\n";

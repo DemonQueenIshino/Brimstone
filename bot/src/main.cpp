@@ -1,4 +1,5 @@
 #include "bot_config.hpp"
+#include "discord_api.hpp"
 #include "discord_gateway.hpp"
 #include "http_server.hpp"
 #include "log_window.hpp"
@@ -166,6 +167,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         if (remote_http_thread.joinable()) {
             remote_http_thread.join();
         }
+        brimstone::bot::shutdown_discord_api();
     }
 
     return exit_code;
